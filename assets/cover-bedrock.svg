@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" shape-rendering="crispEdges">
+  <defs>
+    <pattern id="bg" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#163a4a"/>
+      <rect width="8" height="8" fill="#1d4c60"/>
+    </pattern>
+    <pattern id="stone" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#6b7780"/>
+      <rect x="2" y="2" width="5" height="5" fill="#84929c"/>
+      <rect x="10" y="9" width="4" height="4" fill="#4f5a62"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect x="0" y="126" width="320" height="54" fill="url(#stone)"/>
+  <g fill="#5fae3c"><rect x="0" y="118" width="320" height="8"/><rect x="24" y="110" width="6" height="8"/><rect x="210" y="112" width="6" height="6"/></g>
+  <!-- Ω literal -->
+  <g fill="#5fae3c">
+    <rect x="126" y="30" width="48" height="12"/>
+    <rect x="114" y="42" width="16" height="12"/>
+    <rect x="170" y="42" width="16" height="12"/>
+    <rect x="102" y="54" width="16" height="40"/>
+    <rect x="182" y="54" width="16" height="40"/>
+    <rect x="90" y="94" width="28" height="16"/>
+    <rect x="182" y="94" width="28" height="16"/>
+  </g>
+  <g fill="#9be564">
+    <rect x="126" y="30" width="48" height="6"/>
+    <rect x="90" y="104" width="28" height="6"/>
+    <rect x="182" y="104" width="28" height="6"/>
+  </g>
+</svg>

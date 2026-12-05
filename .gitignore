@@ -1,0 +1,10 @@
+# Dependências e artefatos de build
+node_modules/
+build/
+dist/
+out/
+
+# Logs e arquivos locais
+*.log
+.env
+.DS_Store

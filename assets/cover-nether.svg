@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" shape-rendering="crispEdges">
+  <defs>
+    <pattern id="rock" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#6e2318"/>
+      <rect x="2" y="3" width="5" height="5" fill="#8e3222"/>
+      <rect x="10" y="10" width="4" height="4" fill="#4d170f"/>
+    </pattern>
+    <pattern id="lava" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#e4593a"/>
+      <rect x="1" y="2" width="6" height="4" fill="#ffb15c"/>
+      <rect x="9" y="9" width="5" height="4" fill="#ffd27a"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#rock)"/>
+  <path fill="#401008" d="M0 0h120l30 60-40 30H0zM200 0h120v90h-90z"/>
+  <rect y="132" width="320" height="48" fill="url(#lava)"/>
+  <g fill="#ff9a4a"><rect x="40" y="120" width="8" height="14"/><rect x="150" y="112" width="8" height="22"/><rect x="270" y="124" width="8" height="10"/></g>
+  <g fill="#2a0a06"><rect x="60" y="60" width="30" height="16"/><rect x="230" y="44" width="36" height="18"/><rect x="140" y="86" width="24" height="12"/></g>
+</svg>

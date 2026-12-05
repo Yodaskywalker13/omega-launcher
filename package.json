@@ -1,0 +1,16 @@
+{
+  "name": "omega-launcher",
+  "version": "0.1.0",
+  "description": "Omega Launcher — launcher retrô unificado para Minecraft Bedrock e Java",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "install:local": "bash scripts/install.sh"
+  },
+  "author": "Álvaro",
+  "license": "MIT",
+  "private": true,
+  "devDependencies": {
+    "electron": "^33.4.11"
+  }
+}

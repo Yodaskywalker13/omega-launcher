@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" shape-rendering="crispEdges">
+  <defs>
+    <pattern id="end" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#2b1d4a"/>
+      <rect width="6" height="6" fill="#3b2a63"/>
+      <g fill="#6e5396"><rect x="10" y="2" width="2" height="2"/><rect x="3" y="11" width="2" height="2"/></g>
+    </pattern>
+    <pattern id="purpur" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#b39ad6"/>
+      <rect x="2" y="2" width="5" height="5" fill="#d1bdf0"/>
+      <rect x="10" y="9" width="4" height="4" fill="#8d74b2"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#end)"/>
+  <circle cx="248" cy="40" r="22" fill="#e1a3ff" opacity=".25"/>
+  <path fill="#1a1230" d="M0 150l50-30 40 18 55-44 45 46 50-24 80 36v28H0z"/>
+  <rect x="60" y="130" width="200" height="12" fill="url(#purpur)"/>
+  <g fill="#e1a3ff">
+    <rect x="86" y="108" width="12" height="8"/><rect x="88" y="106" width="8" height="12"/>
+    <rect x="214" y="112" width="12" height="8"/><rect x="216" y="110" width="8" height="12"/>
+  </g>
+  <g fill="#0b0716"><rect x="91" y="110" width="4" height="4"/><rect x="219" y="114" width="4" height="4"/></g>
+  <g fill="#8d74b2"><rect x="30" y="74" width="8" height="36"/><rect x="278" y="82" width="8" height="30"/></g>
+</svg>
