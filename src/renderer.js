@@ -10,6 +10,7 @@ const state = {
   modQuery: '',
   selectedJava: null,
   selectedApk: null,
+  auth: { status: 'offline', profile: null },
 };
 
 function esc(s) {
@@ -104,7 +105,54 @@ function renderInstances() {
     : '<div class="empty small">Nenhuma instância Bedrock.</div>';
   $('#stat-bedrock').textContent = bed.length;
   $('#stat-java').textContent = java.length;
+  $('#stat-worlds').textContent = String(state.library?.counts?.worlds || 0);
 }
+
+/* ---------------- conta Microsoft ---------------- */
+
+function renderAuth() {
+  const statusEl = $('#account-status');
+  const btn = $('#account-btn');
+  if (!statusEl || !btn) return;
+  const auth = state.auth || { status: 'offline' };
+  const online = auth.status === 'online' && auth.profile;
+  statusEl.textContent = online
+    ? auth.profile.name
+    : (auth.status === 'pending' ? 'Aguardando login...' : 'Offline');
+  statusEl.classList.toggle('online', !!online);
+  btn.textContent = online ? 'Sair' : 'Entrar';
+}
+
+async function refreshAuth() {
+  try {
+    state.auth = await window.omega.authStatus();
+    renderAuth();
+  } catch { /* sem conta configurada: segue offline */ }
+}
+
+window.omega.onAuth((payload) => {
+  if (!payload) return;
+  if (payload.status === 'online') {
+    state.auth = { status: 'online', profile: payload.profile };
+    renderAuth();
+    toast(`Conectado como ${payload.profile.name}.`);
+    return;
+  }
+  if (payload.status === 'pending') {
+    state.auth = { ...(state.auth || {}), status: 'pending' };
+    renderAuth();
+    return;
+  }
+  if (payload.status === 'error') {
+    toast(payload.error || 'Falha no login Microsoft.', 'err');
+    return;
+  }
+  if (payload.status === 'offline') {
+    state.auth = { status: 'offline', profile: null };
+    renderAuth();
+    if (payload.error) toast(payload.error, 'err');
+  }
+});
 
 /* ---------------- catálogo de mods (Java) ---------------- */
 
@@ -387,9 +435,23 @@ async function showProperties(id) {
       ['Java', d.javaComponent ? `${d.javaComponent} (${d.javaMajor || '?'})` : 'do sistema'],
       ['Pasta', d.gameDir],
     ];
+  const worlds = d.worlds || [];
+  const worldsHtml = worlds.length
+    ? `<div class="world-list">${worlds.map((w) => `<div class="world-row">
+        <div class="world-main">
+          <strong>${esc(w.name)}</strong>
+          <span>${esc(w.edition)}${w.size ? ` · ${fmtBytes(w.size)}` : ''}</span>
+        </div>
+        <button class="btn ghost" data-action="open" data-path="${esc(w.path)}">Abrir pasta</button>
+      </div>`).join('')}</div>`
+    : '<div class="empty small">Sem mundos</div>';
   $('#props-content').innerHTML = `<dl class="props-list">
     ${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd${['Pasta', 'Dados'].includes(k) ? ' class="mono"' : ''}>${esc(v)}</dd>`).join('')}
-  </dl>`;
+  </dl>
+  <section class="props-worlds">
+    <h3>Mundos</h3>
+    ${worldsHtml}
+  </section>`;
   $('#props-modal').classList.remove('hidden');
 }
 
@@ -526,6 +588,33 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+$('#account-btn').addEventListener('click', async () => {
+  const btn = $('#account-btn');
+  const original = btn.textContent;
+  btn.disabled = true;
+  try {
+    if (state.auth?.status === 'online') {
+      await window.omega.authLogout();
+      state.auth = { status: 'offline', profile: null };
+      renderAuth();
+      toast('Conta desconectada. O Java volta ao modo offline.');
+    } else {
+      const result = await window.omega.authLogin();
+      if (result) {
+        state.auth = { status: 'pending' };
+        renderAuth();
+        toast(`Código Microsoft: ${result.userCode} — abrimos a página de login.`);
+        await window.omega.openExternal(result.verificationUri);
+      }
+    }
+  } catch (err) {
+    toast(`Login: ${err.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+    if (!state.auth || state.auth.status !== 'online') btn.textContent = original;
+  }
+});
+
 $('#bedrock-import').addEventListener('click', () => {
   window.omega.importApk().then((r) => {
     if (r) { toast(`APK importado: ${r.name}`); load(true); }
@@ -573,4 +662,5 @@ function tickClock() {
 setTheme(state.theme);
 tickClock();
 setInterval(tickClock, 30_000);
+refreshAuth();
 load(true).then(() => { if (state.tab === 'java') loadCatalog(); });

@@ -64,6 +64,10 @@ runtime.events.on('log', (entry) => {
   if (win && !win.isDestroyed()) win.webContents.send('omega:log', entry);
 });
 
+runtime.events.on('auth', (payload) => {
+  if (win && !win.isDestroyed()) win.webContents.send('omega:auth', payload);
+});
+
 app.whenReady().then(() => {
   runtime.init();
   runtime.log('info', 'Omega Launcher iniciado');
@@ -80,6 +84,9 @@ app.on('window-all-closed', () => {
 /* ---------------- IPC ---------------- */
 
 ipcMain.handle('omega:getLibrary', () => runtime.getLibrary());
+ipcMain.handle('omega:authStatus', () => runtime.authStatus());
+ipcMain.handle('omega:authLogin', () => runtime.startLogin());
+ipcMain.handle('omega:authLogout', () => runtime.logout());
 ipcMain.handle('omega:listVersions', async () => {
   if (!runtime.listVersions(1).length) await runtime.getManifest();
   return runtime.listVersions(40);

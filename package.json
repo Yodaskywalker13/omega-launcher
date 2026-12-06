@@ -5,11 +5,16 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "install:local": "bash scripts/install.sh"
+    "install:local": "bash scripts/install.sh",
+    "test": "node --test",
+    "check": "node scripts/check.js"
   },
   "author": "Álvaro",
   "license": "MIT",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "devDependencies": {
     "electron": "^33.4.11"
   }

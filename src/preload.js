@@ -13,6 +13,11 @@ contextBridge.exposeInMainWorld('omega', {
   uploadBedrock: (instanceId, kind) => ipcRenderer.invoke('omega:uploadBedrock', instanceId, kind),
   copy: (text) => ipcRenderer.invoke('omega:copy', text),
   onProgress: (cb) => ipcRenderer.on('omega:progress', (_event, progress) => cb(progress)),
+  // conta Microsoft
+  authStatus: () => ipcRenderer.invoke('omega:authStatus'),
+  authLogin: () => ipcRenderer.invoke('omega:authLogin'),
+  authLogout: () => ipcRenderer.invoke('omega:authLogout'),
+  onAuth: (cb) => ipcRenderer.on('omega:auth', (_event, payload) => cb(payload)),
   // logs
   getLogs: (limit) => ipcRenderer.invoke('omega:getLogs', limit),
   clearLogs: () => ipcRenderer.invoke('omega:clearLogs'),

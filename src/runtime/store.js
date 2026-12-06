@@ -1,0 +1,170 @@
+// Store: instâncias, propriedades e biblioteca do launcher.
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { execFileSync } = require('child_process');
+const { P, ensureDir, readJson, writeJson, fileExists, dirExists, dirSize } = require('./paths');
+const { log } = require('./logs');
+const { listVersions } = require('./java');
+const { listApks, listBedrockVersions, externalBedrockDirs, resolveBedrockData } = require('./bedrock');
+const { listWorlds } = require('./worlds');
+
+function init() {
+  for (const d of [P.data, P.cache, P.versions, P.libraries, P.assets, P.apks, P.logs, P.forge, P.runtimes,
+    path.join(P.assets, 'indexes'), path.join(P.assets, 'objects'),
+    P.bedrockGame, P.bedrockData, P.bedrockCache]) ensureDir(d);
+  if (!fileExists(P.store)) writeJson(P.store, { instances: defaultInstances() });
+}
+
+function defaultInstances() {
+  return [
+    {
+      id: 'omega-java', name: 'Overworld', subtitle: 'Minecraft Java · gerenciado pelo Omega',
+      edition: 'Java', family: 'java', cover: 'overworld', badge: 'JAVA',
+      version: '26.3', player: 'Omega',
+    },
+    {
+      id: 'omega-bedrock', name: 'Bedrock Edition', subtitle: 'Minecraft Bedrock · runtime embutido',
+      edition: 'Bedrock', family: 'bedrock', cover: 'bedrock', badge: 'BEDROCK',
+      apk: null, imported: false,
+    },
+  ];
+}
+function instanceInfo(instanceId) {
+  const store = readJson(P.store, { instances: [] });
+  return (store.instances || []).find((i) => i.id === instanceId) || null;
+}
+
+function instanceGameDir(instanceId) {
+  return ensureDir(path.join(P.data, 'instances', instanceId, 'game'));
+}
+
+function instanceLoader(inst) {
+  if (!inst) return null;
+  const meta = readJson(path.join(P.versions, inst.version || '26.3', 'installed.json'), {});
+  return meta.loader || 'vanilla';
+}
+
+function instanceDetails(instanceId) {
+  const inst = instanceInfo(instanceId);
+  if (!inst) throw new Error('Instância não encontrada');
+
+  if (inst.edition === 'Bedrock') {
+    const resolved = resolveBedrockData(inst);
+    const apk = listApks()[0] || null;
+    const worlds = listWorlds({ withSize: true }).filter((w) => w.edition === 'Bedrock');
+    return {
+      id: inst.id, name: inst.name, edition: 'Bedrock',
+      version: resolved ? resolved.version : null,
+      dataDir: resolved ? resolved.dataDir : null,
+      gameDir: resolved ? resolved.gameDir : null,
+      apk: apk ? { name: apk.name, size: apk.size } : null,
+      worlds,
+    };
+  }
+
+  const id = inst.version || '26.3';
+  const meta = readJson(path.join(P.versions, id, 'installed.json'), {});
+  const gameDir = path.join(P.data, 'instances', inst.id, 'game');
+  const { listMods } = require('./mods');
+  const mods = listMods(instanceId);
+  const worlds = listWorlds({ withSize: true }).filter((w) => w.instanceId === inst.id);
+  return {
+    id: inst.id, name: inst.name, edition: inst.edition || 'Java',
+    version: id,
+    loader: meta.loader || 'vanilla',
+    loaderVersion: meta.loaderVersion || null,
+    javaMajor: meta.javaMajor || null,
+    javaComponent: meta.javaComponent || null,
+    mods: mods.length,
+    sizeBytes: dirSize(gameDir) + dirSize(path.join(P.versions, id)),
+    gameDir,
+    worlds,
+  };
+}
+
+function uploadBedrockFiles(instanceId, kind, files) {
+  const inst = instanceInfo(instanceId);
+  if (!inst) throw new Error('Instância não encontrada');
+  const resolved = resolveBedrockData(inst);
+  const dataDir = resolved ? resolved.dataDir : P.bedrockData;
+  const mojang = path.join(dataDir, 'games', 'com.mojang');
+  const roots = {
+    resource: path.join(mojang, 'resource_packs'),
+    addon: path.join(mojang, 'behavior_packs'),
+  };
+
+  const installed = [];
+  for (const file of files || []) {
+    if (!fileExists(file)) continue;
+    const base = path.basename(file, path.extname(file)).replace(/[^\w.\- ]+/g, '_');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-pack-'));
+    try {
+      if (/\.(zip|mcpack|mcaddon)$/i.test(file)) execFileSync('unzip', ['-qo', file, '-d', tmp]);
+      else fs.copyFileSync(file, path.join(tmp, path.basename(file)));
+
+      for (const entry of fs.readdirSync(tmp)) {
+        const src = path.join(tmp, entry);
+        // classifica pelo manifest do pack (resources = resource pack, data = behavior/addon)
+        let target = kind;
+        const manifest = readJson(path.join(src, 'manifest.json'), null);
+        if (manifest && Array.isArray(manifest.modules)) {
+          const types = manifest.modules.map((m) => m.type).filter(Boolean);
+          if (types.includes('resources')) target = 'resource';
+          else if (types.includes('data')) target = 'addon';
+        }
+        const destRoot = ensureDir(roots[target] || roots.addon);
+        const dest = path.join(destRoot, entry);
+        fs.rmSync(dest, { recursive: true, force: true });
+        fs.cpSync(src, dest, { recursive: true });
+        installed.push(dest);
+      }
+      log('info', `Pacote Bedrock instalado: ${path.basename(file)} (${installed.length})`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  return installed;
+}
+function getLibrary() {
+  init();
+  const store = readJson(P.store, { instances: defaultInstances() });
+  const bedrockVersions = [P.bedrockData, ...externalBedrockDirs()]
+    .flatMap((d) => listBedrockVersions(d).map((v) => ({ dir: d, version: v })));
+  const instances = (store.instances || []).map((i) => {
+    const meta = i.edition === 'Java'
+      ? readJson(path.join(P.versions, i.version || '26.3', 'installed.json'), null)
+      : null;
+    const loader = meta && meta.loader && meta.loader !== 'vanilla' ? ` · ${meta.loader}` : '';
+    const bedVer = i.bedrockVersion && bedrockVersions.some((b) => b.version === i.bedrockVersion)
+      ? i.bedrockVersion
+      : (bedrockVersions[0] || {}).version;
+    return {
+      ...i,
+      loader: meta ? (meta.loader || 'vanilla') : null,
+      loaderVersion: meta ? (meta.loaderVersion || null) : null,
+      bedrockVersion: bedVer || i.bedrockVersion || null,
+      subtitle: i.edition === 'Java'
+        ? `Java ${i.version || '26.3'}${loader} · motor próprio`
+        : (bedVer ? `Bedrock ${bedVer} · runtime embutido` : 'Bedrock · importe um APK'),
+      badge: i.edition === 'Java' ? 'JAVA' : 'BEDROCK',
+      installed: i.edition !== 'Java' || !!meta,
+    };
+  });
+  const apks = listApks();
+  const worlds = listWorlds();
+  return {
+    instances,
+    worlds,
+    servers: require('../servers.js'),
+    apks,
+    bedrockVersions,
+    versions: listVersions(40),
+    counts: { bedrock: instances.filter((i) => i.edition === 'Bedrock').length, java: instances.filter((i) => i.edition === 'Java').length, worlds: worlds.length },
+  };
+}
+
+module.exports = {
+  defaultInstances, init, instanceInfo, instanceGameDir, instanceLoader,
+  instanceDetails, uploadBedrockFiles, getLibrary,
+};
