@@ -114,12 +114,34 @@
             <p id="ms-status">Nenhuma conta conectada.</p>
             <p class="muted">Login do jogo: Java (Mojang) e sessão Xbox usada pelo Bedrock.</p>
             <button class="btn primary" id="ms-btn">Entrar</button>
+            <div class="login-code hidden" id="ms-code-panel">
+              <span class="section-label">CÓDIGO DE LOGIN</span>
+              <div class="code-line">
+                <code id="ms-code">----</code>
+                <button class="btn ghost small" data-copy="ms-code">Copiar</button>
+                <button class="btn ghost small" data-open-login="microsoft">Abrir página</button>
+              </div>
+              <p class="muted" id="ms-code-hint">Cole o código na página da Microsoft. Não use o autofill de e-mail.</p>
+            </div>
+            <div class="bedrock-login">
+              <p class="muted">O autenticador do Bedrock é o mcpelauncher (conta Microsoft/Xbox), não o Google.</p>
+              <button class="btn ghost small" id="bedrock-login">Abrir login do Bedrock</button>
+            </div>
           </article>
           <article class="account-card">
             <header><h2>Google</h2><span class="tag" id="google-badge">OFFLINE</span></header>
             <p id="google-status">Nenhuma conta conectada.</p>
-            <p class="muted">Vinculada ao perfil do jogador (nome, e-mail e avatar).</p>
+            <p class="muted">Vinculada ao perfil do jogador (nome, e-mail e avatar). O Bedrock não usa Google.</p>
             <button class="btn primary" id="google-btn">Entrar</button>
+            <div class="login-code hidden" id="google-code-panel">
+              <span class="section-label">CÓDIGO DE LOGIN</span>
+              <div class="code-line">
+                <code id="google-code">----</code>
+                <button class="btn ghost small" data-copy="google-code">Copiar</button>
+                <button class="btn ghost small" data-open-login="google">Abrir página</button>
+              </div>
+              <p class="muted" id="google-code-hint">Cole o código na página do Google.</p>
+            </div>
           </article>
         </div>
         <div class="profile-card">

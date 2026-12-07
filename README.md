@@ -105,6 +105,11 @@ O catálogo usa a fonte oficial de cada ecossistema:
 - Na própria aba **Contas** você pode colar os client IDs (salvos em `auth.json`/`config.json`) ou
   clicar em **Importar do Prism** para reaproveitar o app registration da conta Microsoft que o
   Prism já usa. Isso evita exportar variáveis de ambiente.
+- Ao entrar, o código do device code aparece num painel persistente com **Copiar** e **Abrir página**
+  (o código também vai automaticamente para a área de transferência). Na página da Microsoft, cole o
+  código no campo de código — não deixe o autofill preencher seu e-mail.
+- O autenticador do Bedrock é o mcpelauncher (conta Microsoft/Xbox), não o Google: a aba Contas tem
+  o botão **Abrir login do Bedrock**.
 - Para habilitar os logins manualmente, registre seus próprios apps e exporte:
 
   ```bash

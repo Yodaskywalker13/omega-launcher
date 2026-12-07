@@ -7,6 +7,10 @@ const state = {
   mods: { instanceId: null, query: '', hits: [], provider: 'modrinth', loading: false },
   auth: { status: 'offline', profile: null },
   google: { status: 'offline', profile: null },
+  login: {
+    microsoft: { status: 'idle', code: null, uri: null, error: null },
+    google: { status: 'idle', code: null, uri: null, error: null },
+  },
   profile: null,
 };
 
@@ -263,17 +267,35 @@ async function searchMods() {
 
 function setAccountCard(prefix, account) {
   const online = account?.status === 'online' && account.profile;
+  const provider = prefix === 'ms' ? 'microsoft' : 'google';
+  const pending = state.login[provider].status === 'pending';
+  const configured = account?.configured !== false;
   const badge = $(`#${prefix}-badge`);
   const status = $(`#${prefix}-status`);
   const btn = $(`#${prefix}-btn`);
-  badge.textContent = online ? 'ONLINE' : (account?.status === 'pending' ? 'AGUARDANDO' : 'OFFLINE');
+  badge.textContent = online ? 'ONLINE' : pending ? 'AGUARDANDO' : 'OFFLINE';
   badge.classList.toggle('ok', !!online);
   if (prefix === 'ms') {
     status.textContent = online ? `${account.profile.name} · ${account.profile.id || ''}` : 'Nenhuma conta conectada.';
   } else {
     status.textContent = online ? `${account.profile.name}${account.profile.email ? ` · ${account.profile.email}` : ''}` : 'Nenhuma conta conectada.';
   }
-  btn.textContent = online ? 'Sair' : 'Entrar';
+  btn.textContent = online ? 'Sair' : pending ? 'Aguardando...' : configured ? 'Entrar' : 'Configurar';
+}
+
+function renderLoginPanel(provider) {
+  const prefix = provider === 'microsoft' ? 'ms' : 'google';
+  const login = state.login[provider];
+  const panel = $(`#${prefix}-code-panel`);
+  if (!panel) return;
+  if (!login.code) { panel.classList.add('hidden'); return; }
+  panel.classList.remove('hidden');
+  $(`#${prefix}-code`).textContent = login.code;
+  const hint = $(`#${prefix}-code-hint`);
+  if (login.status === 'pending') hint.textContent = 'Aguardando autorização... Cole o código na página aberta (não use autofill de e-mail).';
+  else if (login.status === 'online') hint.textContent = 'Conectado.';
+  else hint.textContent = login.error || 'Código expirado. Tente entrar de novo.';
+  hint.dataset.kind = login.status;
 }
 
 function renderAccounts() {
@@ -316,19 +338,35 @@ async function loadAccountConfig() {
 
 window.omega.onAuth(async (payload) => {
   if (!payload) return;
-  if (payload.status === 'online') toast(`Microsoft conectada como ${payload.profile.name}.`);
-  else if (payload.status === 'pending') toast(`Código Microsoft: ${payload.userCode}`);
-  else if (payload.status === 'error') toast(payload.error || 'Falha no login Microsoft.', 'err');
-  else if (payload.status === 'offline' && payload.error) toast(payload.error, 'err');
+  const login = state.login.microsoft;
+  if (payload.status === 'pending') {
+    Object.assign(login, { status: 'pending', code: payload.userCode, uri: payload.verificationUri, error: null });
+    toast('Código Microsoft gerado. Copie e cole na página aberta.');
+  } else if (payload.status === 'online') {
+    Object.assign(login, { status: 'online', error: null });
+    toast(`Microsoft conectada como ${payload.profile.name}.`);
+  } else {
+    Object.assign(login, { status: 'error', error: payload.error || 'Login não concluído.' });
+    toast(payload.error || 'Falha no login Microsoft.', 'err');
+  }
+  renderLoginPanel('microsoft');
   await loadProfile();
 });
 
 window.omega.onGoogle(async (payload) => {
   if (!payload) return;
-  if (payload.status === 'online') toast(`Google conectado como ${payload.profile.name}.`);
-  else if (payload.status === 'pending') toast(`Código Google: ${payload.userCode}`);
-  else if (payload.status === 'error') toast(payload.error || 'Falha no login Google.', 'err');
-  else if (payload.status === 'offline' && payload.error) toast(payload.error, 'err');
+  const login = state.login.google;
+  if (payload.status === 'pending') {
+    Object.assign(login, { status: 'pending', code: payload.userCode, uri: payload.verificationUri, error: null });
+    toast('Código Google gerado. Copie e cole na página aberta.');
+  } else if (payload.status === 'online') {
+    Object.assign(login, { status: 'online', error: null });
+    toast(`Google conectado como ${payload.profile.name}.`);
+  } else {
+    Object.assign(login, { status: 'error', error: payload.error || 'Login não concluído.' });
+    toast(payload.error || 'Falha no login Google.', 'err');
+  }
+  renderLoginPanel('google');
   await loadProfile();
 });
 
@@ -567,6 +605,7 @@ $('#save-client-ids').addEventListener('click', async () => {
     });
     $('#ms-client-id').value = cfg.microsoft || '';
     toast('Configuração de login salva.');
+    await loadProfile();
   } catch (err) {
     toast(`Configuração: ${err.message}`, 'err');
   }
@@ -578,6 +617,7 @@ $('#import-prism-account').addEventListener('click', async () => {
     $('#ms-client-id').value = cfg.microsoft || '';
     const account = (cfg.prism && cfg.prism.accounts || [])[0];
     toast(account ? `Client ID importado do Prism (${account.name}).` : 'Client ID importado do Prism.');
+    await loadProfile();
   } catch (err) {
     toast(`Prism: ${err.message}`, 'err');
   }
@@ -585,15 +625,25 @@ $('#import-prism-account').addEventListener('click', async () => {
 
 $('#ms-btn').addEventListener('click', async () => {
   const btn = $('#ms-btn');
+  if (state.auth?.status !== 'online' && state.auth?.configured === false) {
+    $('#ms-client-id').focus();
+    toast('Configure um Microsoft Client ID (ou importe do Prism) antes de entrar.', 'err');
+    return;
+  }
   btn.disabled = true;
   try {
     if (state.auth?.status === 'online') {
       await window.omega.authLogout();
+      state.login.microsoft = { status: 'idle', code: null, uri: null, error: null };
+      renderLoginPanel('microsoft');
       toast('Conta Microsoft desconectada.');
     } else {
       const result = await window.omega.authLogin();
       if (result) {
-        toast(`Código Microsoft: ${result.userCode}`);
+        Object.assign(state.login.microsoft, { status: 'pending', code: result.userCode, uri: result.verificationUri, error: null });
+        renderLoginPanel('microsoft');
+        await window.omega.copy(result.userCode);
+        toast('Código Microsoft copiado. Cole na página de login.');
         await window.omega.openExternal(result.verificationUri);
       }
     }
@@ -607,15 +657,25 @@ $('#ms-btn').addEventListener('click', async () => {
 
 $('#google-btn').addEventListener('click', async () => {
   const btn = $('#google-btn');
+  if (state.google?.status !== 'online' && state.google?.configured === false) {
+    $('#google-client-id').focus();
+    toast('Configure um Google Client ID antes de entrar.', 'err');
+    return;
+  }
   btn.disabled = true;
   try {
     if (state.google?.status === 'online') {
       await window.omega.googleLogout();
+      state.login.google = { status: 'idle', code: null, uri: null, error: null };
+      renderLoginPanel('google');
       toast('Conta Google desconectada.');
     } else {
       const result = await window.omega.googleLogin();
       if (result) {
-        toast(`Código Google: ${result.userCode}`);
+        Object.assign(state.login.google, { status: 'pending', code: result.userCode, uri: result.verificationUri, error: null });
+        renderLoginPanel('google');
+        await window.omega.copy(result.userCode);
+        toast('Código Google copiado. Cole na página de login.');
         await window.omega.openExternal(result.verificationUri);
       }
     }
@@ -624,6 +684,28 @@ $('#google-btn').addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
     await loadProfile();
+  }
+});
+
+$('#bedrock-login').addEventListener('click', () => {
+  window.omega.openMcpelauncher()
+    .then(() => toast('Abrindo o autenticador do Bedrock (mcpelauncher)...'))
+    .catch((err) => toast(`mcpelauncher: ${err.message}`, 'err'));
+});
+
+document.addEventListener('click', async (e) => {
+  const copyBtn = e.target.closest('[data-copy]');
+  if (copyBtn) {
+    const text = $(`#${copyBtn.dataset.copy}`)?.textContent || '';
+    await window.omega.copy(text);
+    toast('Código copiado.');
+    return;
+  }
+  const openBtn = e.target.closest('[data-open-login]');
+  if (openBtn) {
+    const uri = state.login[openBtn.dataset.openLogin]?.uri;
+    if (uri) await window.omega.openExternal(uri);
+    else toast('Página de login indisponível. Gere um código primeiro.', 'err');
   }
 });
 
