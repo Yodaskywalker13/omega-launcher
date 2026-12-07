@@ -25,7 +25,7 @@ cat > "$APPDIR/omega-launcher.desktop" <<EOF
 Type=Application
 Version=1.0
 Name=Omega Launcher
-Comment=Launcher retrô unificado para Minecraft Bedrock e Java
+Comment=Launcher retrô unificado de Minecraft Java (Prism) e Bedrock (mcpelauncher)
 Exec=$BIN/omega-launcher
 Icon=omega-launcher
 Terminal=false

@@ -36,9 +36,7 @@ function createWindow() {
         try {
           const tabArg = process.argv.find((a) => a.startsWith('--screenshot-tab='));
           const tab = tabArg ? tabArg.split('=')[1] : null;
-          if (tab === 'mods') {
-            await win.webContents.executeJavaScript("openMods('omega-java')");
-          } else if (tab) {
+          if (tab) {
             await win.webContents.executeJavaScript(`document.querySelector('[data-tab="${tab}"]').click()`);
           }
           await new Promise((resolve) => setTimeout(resolve, 1800));
@@ -68,6 +66,10 @@ runtime.events.on('auth', (payload) => {
   if (win && !win.isDestroyed()) win.webContents.send('omega:auth', payload);
 });
 
+runtime.events.on('google', (payload) => {
+  if (win && !win.isDestroyed()) win.webContents.send('omega:google', payload);
+});
+
 app.whenReady().then(() => {
   runtime.init();
   runtime.log('info', 'Omega Launcher iniciado');
@@ -87,6 +89,12 @@ ipcMain.handle('omega:getLibrary', () => runtime.getLibrary());
 ipcMain.handle('omega:authStatus', () => runtime.authStatus());
 ipcMain.handle('omega:authLogin', () => runtime.startLogin());
 ipcMain.handle('omega:authLogout', () => runtime.logout());
+ipcMain.handle('omega:getProfile', () => runtime.getProfile());
+ipcMain.handle('omega:googleStatus', () => runtime.googleAuthStatus());
+ipcMain.handle('omega:googleLogin', () => runtime.startGoogleLogin());
+ipcMain.handle('omega:googleLogout', () => runtime.logoutGoogle());
+ipcMain.handle('omega:openPrism', () => runtime.openPrism());
+ipcMain.handle('omega:openMcpelauncher', () => runtime.openMcpelauncher());
 ipcMain.handle('omega:listVersions', async () => {
   if (!runtime.listVersions(1).length) await runtime.getManifest();
   return runtime.listVersions(40);
@@ -118,11 +126,14 @@ ipcMain.handle('omega:genericApk', () => {
 
 ipcMain.handle('omega:launch', async (_event, item) => {
   if (!item) throw new Error('Instância inválida');
-  if (item.action === 'server') {
-    return runtime.launchJavaServer(item.address);
-  }
   if (item.edition === 'Bedrock' || item.family === 'bedrock') {
     return runtime.launchBedrock(item);
+  }
+  if (item.source === 'prism') {
+    return runtime.launchPrismInstance(item.prismId || item.id, { server: item.server });
+  }
+  if (item.action === 'server') {
+    return runtime.launchJavaServer(item.address);
   }
   return runtime.launchJava(item);
 });

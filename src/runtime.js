@@ -12,26 +12,46 @@ const {
   nativeClassifier, mavenPath, mavenKey, mavenKeyFromPath, cleanArgs,
 } = require('./runtime/java');
 const {
-  launchBedrock, listApks, importApk, createGenericApk,
-  listBedrockVersions, externalBedrockDirs,
+  launchBedrock, listApks, importApk, createGenericApk, listBedrockVersions,
+  externalBedrockDirs, detectMcpelauncher, buildBedrockLaunch, openMcpelauncher,
+  explainBedrockError,
 } = require('./runtime/bedrock');
 const {
   searchMods, installMod, installModpack, listMods,
 } = require('./runtime/mods');
+const {
+  providerForLoader, curseforgeLoaderType, buildCurseforgeSearchUrl,
+  pickCurseforgeFile, normalizeCurseforgeMod, normalizeModrinthHit,
+} = require('./runtime/providers');
+const {
+  prismRoot, listPrismInstances, launchPrismInstance, openPrism, parseIni,
+  instanceSummary, prismCommand,
+} = require('./runtime/prism');
 const {
   getLibrary, instanceDetails, uploadBedrockFiles,
 } = require('./runtime/store');
 const {
   startLogin, logout, authStatus, getLaunchAuth,
 } = require('./runtime/auth');
+const {
+  startGoogleLogin, logoutGoogle, googleAuthStatus, getGoogleSession,
+} = require('./runtime/google');
+const { getProfile, mergeProfile } = require('./runtime/profile');
 
 module.exports = {
   P, events, init, log, getLogs, clearLogs,
   getLibrary, getManifest, listVersions, installJava, launchJava, launchJavaServer,
   launchBedrock, listApks, importApk, createGenericApk, download,
   ensureJavaRuntime, runtimeJavaExe, listBedrockVersions, externalBedrockDirs,
+  detectMcpelauncher, buildBedrockLaunch, openMcpelauncher, explainBedrockError,
   searchMods, installMod, installModpack, listMods,
+  providerForLoader, curseforgeLoaderType, buildCurseforgeSearchUrl,
+  pickCurseforgeFile, normalizeCurseforgeMod, normalizeModrinthHit,
+  prismRoot, listPrismInstances, launchPrismInstance, openPrism, parseIni,
+  instanceSummary, prismCommand,
   instanceDetails, uploadBedrockFiles,
   mavenPath, mavenKey, mavenKeyFromPath, cleanArgs, rulesAllow, nativeClassifier, versionJavaComponent,
   startLogin, logout, authStatus, getLaunchAuth,
+  startGoogleLogin, logoutGoogle, googleAuthStatus, getGoogleSession,
+  getProfile, mergeProfile,
 };

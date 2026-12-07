@@ -37,16 +37,20 @@ function download(url, dest, onProgress, depth = 0) {
   });
 }
 
-function fetchJson(url, depth = 0) {
+function fetchJson(url, options = 0) {
+  const opts = typeof options === 'number' ? { depth: options } : (options || {});
+  const depth = opts.depth || 0;
+  const headers = {
+    'User-Agent': 'OmegaLauncher/0.2 (launcher Minecraft independente)',
+    ...(opts.headers || {}),
+  };
   return new Promise((resolve, reject) => {
     if (depth > 6) return reject(new Error('Muitos redirecionamentos'));
     const lib = url.startsWith('http:') ? http : https;
-    const req = lib.get(url, {
-      headers: { 'User-Agent': 'OmegaLauncher/0.2 (launcher Minecraft independente)' },
-    }, (res) => {
+    const req = lib.get(url, { headers }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        return fetchJson(res.headers.location, depth + 1).then(resolve, reject);
+        return fetchJson(res.headers.location, { ...opts, depth: depth + 1 }).then(resolve, reject);
       }
       if (res.statusCode !== 200) {
         res.resume();

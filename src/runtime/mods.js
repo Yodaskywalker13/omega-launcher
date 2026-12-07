@@ -1,4 +1,5 @@
-// Modrinth: busca, instalação de mods e modpacks.
+// Mods: catálogo roteado por loader (Modrinth para Fabric, CurseForge para Forge),
+// resolução de dependências, download e modpacks.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -6,10 +7,19 @@ const { P, ensureDir, readJson, fileExists, dirExists } = require('./paths');
 const { log } = require('./logs');
 const { download, fetchJson } = require('./http');
 const { instanceInfo, instanceGameDir, instanceLoader } = require('./store');
+const {
+  MODRINTH, CURSEFORGE, providerForLoader, configApiKey, curseforgeHeaders,
+  buildCurseforgeSearchUrl, buildCurseforgeFilesUrl,
+  normalizeModrinthHit, normalizeCurseforgeMod, pickCurseforgeFile, normalizeCurseforgeFile,
+} = require('./providers');
 
-/* ---------------- Modrinth: mods e modpacks ---------------- */
+/* ---------------- Busca ---------------- */
 
-async function searchMods(opts = {}) {
+function searchProvider(opts = {}) {
+  return opts.provider || providerForLoader(opts.loader) || MODRINTH;
+}
+
+async function searchModrinth(opts = {}) {
   const params = new URLSearchParams();
   params.set('query', opts.query || '');
   params.set('limit', String(opts.limit || 20));
@@ -20,23 +30,54 @@ async function searchMods(opts = {}) {
   params.set('facets', JSON.stringify(facets));
   const data = await fetchJson(`https://api.modrinth.com/v2/search?${params.toString()}`);
   return {
-    hits: (data.hits || []).map((h) => ({
-      id: h.project_id, slug: h.slug, title: h.title, description: h.description,
-      icon: h.icon_url, downloads: h.downloads, projectType: h.project_type,
-      categories: h.categories || [],
-    })),
+    provider: MODRINTH,
+    hits: (data.hits || []).map(normalizeModrinthHit),
     total: data.total_hits || 0,
     offset: data.offset || 0,
   };
 }
 
-async function modVersion(projectId, { loader, version } = {}) {
+async function searchCurseforge(opts = {}) {
+  const headers = curseforgeHeaders(configApiKey(readJson(P.config, {})));
+  const url = buildCurseforgeSearchUrl(opts);
+  const data = await fetchJson(url, { headers });
+  return {
+    provider: CURSEFORGE,
+    hits: (data.data || []).map(normalizeCurseforgeMod),
+    total: (data.pagination && data.pagination.totalCount) || 0,
+    offset: (data.pagination && data.pagination.index) || 0,
+  };
+}
+
+async function searchMods(opts = {}) {
+  return searchProvider(opts) === CURSEFORGE ? searchCurseforge(opts) : searchModrinth(opts);
+}
+
+/* ---------------- Versões ---------------- */
+
+async function modrinthVersion(projectId, { loader, version } = {}) {
   const q = new URLSearchParams();
   if (loader && loader !== 'vanilla') q.set('loaders', JSON.stringify([loader]));
   if (version) q.set('game_versions', JSON.stringify([version]));
   const qs = q.toString();
   const versions = await fetchJson(`https://api.modrinth.com/v2/project/${projectId}/version${qs ? `?${qs}` : ''}`);
   return (versions || [])[0] || null;
+}
+
+async function curseforgeVersion(projectId, { loader, version } = {}) {
+  const headers = curseforgeHeaders(configApiKey(readJson(P.config, {})));
+  const data = await fetchJson(buildCurseforgeFilesUrl(projectId, { gameVersion: version, loader }), { headers });
+  const file = pickCurseforgeFile(data.data || [], { gameVersion: version });
+  if (!file) throw new Error(`CurseForge: nenhum arquivo compatível para ${projectId} (${loader || '?'} ${version || '?'}).`);
+  if (!file.downloadUrl) throw new Error(`CurseForge: o autor de ${projectId} desativou o download de terceiros.`);
+  return normalizeCurseforgeFile(file, projectId);
+}
+
+async function modVersion(projectId, { loader, version, provider } = {}) {
+  const source = provider || providerForLoader(loader) || MODRINTH;
+  return source === CURSEFORGE
+    ? curseforgeVersion(projectId, { loader, version })
+    : modrinthVersion(projectId, { loader, version });
 }
 
 // Resolve dependências obrigatórias antes do mod raiz (ordem de instalação).
@@ -77,22 +118,33 @@ async function resolveModDependencies(projectId, {
   return resolved;
 }
 
+/* ---------------- Instalação ---------------- */
+
 function installedModsFile(instanceId) {
   return path.join(P.data, 'instances', instanceId, 'mods-installed.json');
 }
 
-async function installMod(instanceId, projectId) {
+function modsDirFor(instanceId) {
+  return ensureDir(path.join(instanceGameDir(instanceId), 'mods'));
+}
+
+async function installMod(instanceId, projectId, { provider } = {}) {
   const inst = instanceInfo(instanceId);
   if (!inst) throw new Error('Instância não encontrada');
   const loader = instanceLoader(inst);
   if (!loader || loader === 'vanilla') {
-    throw new Error('A instância não tem loader. Instale a versão com Fabric ou Forge para usar mods.');
+    throw new Error('A instância não tem loader. Use uma instância Fabric ou Forge para instalar mods.');
   }
-  const resolved = await resolveModDependencies(projectId, { loader, version: inst.version });
+  const source = provider || providerForLoader(loader) || MODRINTH;
+  const resolved = await resolveModDependencies(projectId, {
+    loader,
+    version: inst.version,
+    resolve: (id, opts) => modVersion(id, { ...opts, provider: source }),
+  });
   const rootVersion = resolved[resolved.length - 1];
   if (!rootVersion) throw new Error(`Nenhuma versão compatível (${loader} ${inst.version || ''})`);
 
-  const modsDir = ensureDir(path.join(instanceGameDir(instanceId), 'mods'));
+  const modsDir = modsDirFor(instanceId);
   const installedFile = installedModsFile(instanceId);
   const installed = readJson(installedFile, {});
   const entries = [];
@@ -116,6 +168,7 @@ async function installMod(instanceId, projectId) {
         versionId: version.id,
         filename: file.filename,
         versionNumber: version.version_number,
+        provider: source,
       };
     }
     entries.push({
@@ -126,18 +179,24 @@ async function installMod(instanceId, projectId) {
       skipped: cached,
     });
   }
-  writeJson(installedFile, installed);
+  writeJsonSafe(installedFile, installed);
 
   const root = entries.find((entry) => entry.projectId === projectId)
     || entries[entries.length - 1];
   if (!root) throw new Error('Mod sem arquivo para baixar');
-  log('info', `Mod instalado: ${root.file}`);
+  log('info', `Mod instalado: ${root.file} (${source})`);
   return {
     file: root.file,
     version: root.version,
     path: root.path,
+    provider: source,
     dependencies: entries.filter((entry) => entry !== root),
   };
+}
+
+function writeJsonSafe(file, data) {
+  ensureDir(path.dirname(file));
+  fs.writeFileSync(file, JSON.stringify(data, null, 2));
 }
 
 async function installModpack(instanceId, projectId) {
@@ -187,5 +246,6 @@ function listMods(instanceId) {
 }
 
 module.exports = {
-  searchMods, modVersion, resolveModDependencies, installMod, installModpack, listMods,
+  searchMods, searchModrinth, searchCurseforge, modVersion, modrinthVersion, curseforgeVersion,
+  resolveModDependencies, installMod, installModpack, listMods,
 };

@@ -1,16 +1,13 @@
 const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 const state = {
   library: null,
-  tab: 'java',
-  theme: localStorage.getItem('omega-theme') || 'overworld',
+  tab: 'jogar',
   logs: [],
-  catalog: { fabric: [], forge: [] },
-  modQuery: '',
-  selectedJava: null,
-  selectedApk: null,
+  mods: { instanceId: null, query: '', hits: [], provider: 'modrinth', loading: false },
   auth: { status: 'offline', profile: null },
+  google: { status: 'offline', profile: null },
+  profile: null,
 };
 
 function esc(s) {
@@ -33,234 +30,126 @@ function fmtNum(n) {
   return String(n);
 }
 
-function apkVersion(name) {
-  const m = String(name || '').match(/\d+\.\d+(?:\.\d+)+/);
-  return m ? m[0] : 'genérica';
-}
-
 function toast(msg, kind = 'ok') {
   const el = $('#toast');
   el.textContent = msg;
   el.dataset.kind = kind;
   el.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.remove('show'), 3200);
-}
-
-function setTheme(theme) {
-  state.theme = theme;
-  $('#app').dataset.theme = theme;
-  localStorage.setItem('omega-theme', theme);
-  $$('.theme-dot').forEach((b) => b.classList.toggle('active', b.dataset.themeSet === theme));
+  toast._t = setTimeout(() => el.classList.remove('show'), 3600);
 }
 
 const TAB_TITLES = {
-  java: 'JAVA · INSTÂNCIAS E MODS',
-  bedrock: 'BEDROCK · APKS E INSTÂNCIAS',
-  install: 'INSTALAR · VERSÕES DO MINECRAFT',
+  jogar: 'JOGAR · SESSÕES JAVA E BEDROCK',
+  mods: 'MODS · CATÁLOGO POR LOADER',
+  contas: 'CONTAS · PERFIL DO JOGADOR',
+  instalar: 'INSTALAR · VERSÕES DO MINECRAFT',
   logs: 'LOGS · LAUNCHER E JOGO',
 };
 
 function setTab(tab) {
   state.tab = tab;
-  $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  $$('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${tab}`));
+  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${tab}`));
   $('#topbar-title').textContent = TAB_TITLES[tab] || '';
   if (tab === 'logs') loadLogs();
-  if (tab === 'java' && !state.catalog.fabric.length && !state.catalog.forge.length) loadCatalog();
+  if (tab === 'mods') renderMods();
+  if (tab === 'instalar') ensureVersions();
+  if (tab === 'contas') loadProfile();
 }
 
 /* ---------------- biblioteca ---------------- */
 
 const javaInstances = () => (state.library?.instances || []).filter((i) => i.edition === 'Java');
-const bedrockInstances = () => (state.library?.instances || []).filter((i) => i.edition === 'Bedrock');
 const findItem = (id) => (state.library?.instances || []).find((i) => i.id === id) || null;
-const selectedJavaInstance = () => javaInstances().find((i) => i.id === state.selectedJava) || null;
 
-function instanceRow(it, kind) {
-  const selected = kind === 'java' && state.selectedJava === it.id;
-  return `<div class="inst-row ${selected ? 'selected' : ''}" data-ctx="${kind}" data-id="${esc(it.id)}">
-    <div class="inst-badge">${esc(it.badge || (kind === 'java' ? 'JAVA' : 'BEDROCK'))}</div>
+function loaderTag(it) {
+  if (!it.loader || it.loader === 'vanilla') return '<span class="tag">VANILLA</span>';
+  return `<span class="tag">${esc(it.loader.toUpperCase())}${it.loaderVersion ? ` ${esc(it.loaderVersion)}` : ''}</span>`;
+}
+
+function javaRow(it) {
+  const source = it.source === 'prism' ? 'PRISM' : 'OMEGA';
+  return `<div class="inst-row">
+    <div class="inst-badge">${source}</div>
     <div class="inst-main">
       <strong>${esc(it.name)}</strong>
       <span>${esc(it.subtitle || '')}</span>
+      <div class="tag-row">${loaderTag(it)}</div>
     </div>
     <div class="inst-actions">
-      ${kind === 'java' ? `<button class="btn ghost" data-action="open-folder" data-id="${esc(it.id)}">Pasta</button>` : ''}
+      <button class="btn ghost small" data-action="mods" data-id="${esc(it.id)}">Mods</button>
+      <button class="btn ghost small" data-action="folder" data-id="${esc(it.id)}">Pasta</button>
       <button class="btn primary" data-action="launch" data-id="${esc(it.id)}">Jogar</button>
     </div>
   </div>`;
 }
 
+function bedrockRows() {
+  const versions = state.library?.bedrockVersions || [];
+  if (versions.length) {
+    return versions.map((v) => `<div class="inst-row">
+      <div class="inst-badge">BEDROCK</div>
+      <div class="inst-main">
+        <strong>Bedrock ${esc(v.version)}</strong>
+        <span class="mono">${esc(v.dir)}</span>
+      </div>
+      <div class="inst-actions">
+        <button class="btn primary" data-action="launch-bedrock" data-version="${esc(v.version)}" data-dir="${esc(v.dir)}">Jogar</button>
+      </div>
+    </div>`).join('');
+  }
+  const inst = (state.library?.instances || []).find((i) => i.edition === 'Bedrock');
+  if (!inst) return '<div class="empty small">Nenhuma instalação Bedrock encontrada.</div>';
+  return `<div class="inst-row">
+    <div class="inst-badge">BEDROCK</div>
+    <div class="inst-main"><strong>${esc(inst.name)}</strong><span>Importe um APK para começar.</span></div>
+    <div class="inst-actions"><button class="btn primary" data-action="launch" data-id="${esc(inst.id)}">Jogar</button></div>
+  </div>`;
+}
+
 function renderInstances() {
   const java = javaInstances();
-  const bed = bedrockInstances();
+  const bedrock = state.library?.bedrockVersions || [];
   $('#count-java').textContent = String(java.length);
-  $('#count-bedrock').textContent = String(bed.length);
-  $('#java-instances').innerHTML = java.length
-    ? java.map((it) => instanceRow(it, 'java')).join('')
-    : '<div class="empty small">Nenhuma instância Java. Instale uma versão na aba Instalar.</div>';
-  $('#bedrock-instances').innerHTML = bed.length
-    ? bed.map((it) => instanceRow(it, 'bedrock')).join('')
-    : '<div class="empty small">Nenhuma instância Bedrock.</div>';
-  $('#stat-bedrock').textContent = bed.length;
-  $('#stat-java').textContent = java.length;
+  $('#count-bedrock').textContent = String(bedrock.length);
+  $('#stat-java').textContent = String(java.length);
+  $('#stat-bedrock').textContent = String(bedrock.length);
   $('#stat-worlds').textContent = String(state.library?.counts?.worlds || 0);
+  $('#java-instances').innerHTML = java.length
+    ? java.map(javaRow).join('')
+    : '<div class="empty small">Nenhuma instância Java. Instale uma versão ou use o Prism.</div>';
+  $('#bedrock-instances').innerHTML = bedrockRows();
+
+  const prism = state.library?.prism;
+  const runtime = state.library?.bedrockRuntime;
+  const bits = [];
+  bits.push(prism?.available ? `Prism: ${prism.root}` : 'Prism não encontrado');
+  bits.push(runtime?.kind === 'flatpak' ? 'Bedrock: mcpelauncher Flatpak' : runtime?.kind === 'local' ? 'Bedrock: mcpelauncher local' : 'Bedrock: mcpelauncher ausente');
+  $('#foot-runtime').textContent = bits.join(' · ');
+  $('#bedrock-hint').textContent = runtime?.kind === 'flatpak'
+    ? 'Runtime Bedrock via mcpelauncher (Flatpak).'
+    : runtime?.kind === 'local' ? 'Runtime Bedrock local do mcpelauncher.' : 'mcpelauncher não encontrado. Instale o Flatpak io.mrarm.mcpelauncher.';
 }
 
-/* ---------------- conta Microsoft ---------------- */
-
-function renderAuth() {
-  const statusEl = $('#account-status');
-  const btn = $('#account-btn');
-  if (!statusEl || !btn) return;
-  const auth = state.auth || { status: 'offline' };
-  const online = auth.status === 'online' && auth.profile;
-  statusEl.textContent = online
-    ? auth.profile.name
-    : (auth.status === 'pending' ? 'Aguardando login...' : 'Offline');
-  statusEl.classList.toggle('online', !!online);
-  btn.textContent = online ? 'Sair' : 'Entrar';
-}
-
-async function refreshAuth() {
-  try {
-    state.auth = await window.omega.authStatus();
-    renderAuth();
-  } catch { /* sem conta configurada: segue offline */ }
-}
-
-window.omega.onAuth((payload) => {
-  if (!payload) return;
-  if (payload.status === 'online') {
-    state.auth = { status: 'online', profile: payload.profile };
-    renderAuth();
-    toast(`Conectado como ${payload.profile.name}.`);
-    return;
-  }
-  if (payload.status === 'pending') {
-    state.auth = { ...(state.auth || {}), status: 'pending' };
-    renderAuth();
-    return;
-  }
-  if (payload.status === 'error') {
-    toast(payload.error || 'Falha no login Microsoft.', 'err');
-    return;
-  }
-  if (payload.status === 'offline') {
-    state.auth = { status: 'offline', profile: null };
-    renderAuth();
-    if (payload.error) toast(payload.error, 'err');
-  }
-});
-
-/* ---------------- catálogo de mods (Java) ---------------- */
-
-async function loadCatalog() {
-  const inst = selectedJavaInstance();
-  const version = inst ? inst.version : undefined;
-  const q = state.modQuery;
-  for (const loader of ['fabric', 'forge']) {
-    try {
-      const data = await window.omega.searchMods({ query: q, type: 'mod', loader, version, limit: 12 });
-      state.catalog[loader] = data.hits;
-    } catch (err) {
-      state.catalog[loader] = [];
-      toast(`Modrinth (${loader}): ${err.message}`, 'err');
-    }
-  }
-  renderCatalog();
-}
-
-function renderCatalog() {
-  const inst = selectedJavaInstance();
-  $('#mod-catalog').innerHTML = ['fabric', 'forge'].map((loader) => {
-    const hits = state.catalog[loader] || [];
-    const active = inst && inst.loader === loader;
-    return `<section class="loader-col ${active ? 'active' : ''}">
-      <header>
-        <h3>${loader.toUpperCase()}</h3>
-        <span class="count">${hits.length}</span>
-      </header>
-      <div class="mod-list">
-        ${hits.map((hit) => `<article class="mod-row">
-          <div class="mod-body">
-            <h4>${esc(hit.title)}</h4>
-            <p>${esc(hit.description || '')}</p>
-            <span class="mod-meta">${fmtNum(hit.downloads)} downloads</span>
-          </div>
-          <button class="btn primary" data-action="install-mod" data-loader="${loader}" data-id="${esc(hit.id)}">Instalar</button>
-        </article>`).join('') || '<div class="empty small">Nada encontrado.</div>'}
-      </div>
-    </section>`;
-  }).join('');
-}
-
-/* ---------------- bedrock ---------------- */
-
-function renderBedrock() {
-  const lib = state.library;
-  if (!lib) return;
-  const apks = lib.apks || [];
-  const apk = apks.find((a) => a.path === state.selectedApk) || apks[0] || null;
-  state.selectedApk = apk ? apk.path : null;
-
-  $('#apk-box').innerHTML = apk
-    ? `<strong>${esc(apk.name)}</strong>
-       <span>${fmtBytes(apk.size)} · versão ${esc(apkVersion(apk.name))}</span>
-       <button class="btn ghost" data-action="open" data-path="${esc(apk.path)}">Abrir pasta</button>`
-    : 'Nenhum APK importado. Use "Importar APK" ou gere um APK de teste.';
-
-  const cards = [];
-  for (const a of apks) {
-    cards.push({
-      title: a.name,
-      desc: `APK importado · ${fmtBytes(a.size)} · versão ${apkVersion(a.name)}`,
-      action: '<button class="btn ghost" data-action="open" data-path="' + esc(a.path) + '">Abrir pasta</button>',
-    });
-  }
-  for (const v of lib.bedrockVersions || []) {
-    cards.push({
-      title: `Bedrock ${v.version}`,
-      desc: `Versão encontrada em ${v.dir}`,
-      action: `<button class="btn ghost" data-action="open" data-path="${esc(v.dir)}">Abrir pasta</button>`,
-    });
-  }
-  const sites = [
-    { title: 'Google Play · Minecraft', desc: 'Compre/instale o Bedrock oficial no Android', url: 'https://play.google.com/store/apps/details?id=com.mojang.minecraftpe' },
-    { title: 'Minecraft oficial', desc: 'Site oficial do Minecraft', url: 'https://www.minecraft.net/' },
-    { title: 'mcpelauncher docs', desc: 'Documentação do runtime usado pelo Omega', url: 'https://mcpelauncher.readthedocs.io/' },
-  ];
-  for (const s of sites) {
-    cards.push({ title: s.title, desc: s.desc, action: `<button class="btn ghost" data-action="open-url" data-url="${esc(s.url)}">Abrir site</button>` });
-  }
-
-  $('#bedrock-catalog').innerHTML = cards.length
-    ? cards.map((c) => `<article class="cat-card">
-        <div class="cat-main"><h4>${esc(c.title)}</h4><p>${esc(c.desc)}</p></div>
-        ${c.action}
-      </article>`).join('')
-    : '<div class="empty small">Nada por aqui.</div>';
-}
-
-/* ---------------- instalar versões (Java) ---------------- */
+/* ---------------- versões (instalar) ---------------- */
 
 function versionCard(v) {
   const done = v.installed;
   const loader = done && v.loader && v.loader !== 'vanilla'
-    ? `<span class="played loader-tag">${esc(v.loader.toUpperCase())}${v.loaderVersion ? ` ${esc(v.loaderVersion)}` : ''}</span>`
+    ? `<span class="tag">${esc(v.loader.toUpperCase())}${v.loaderVersion ? ` ${esc(v.loaderVersion)}` : ''}</span>`
     : '';
-  return `<article class="card"><div class="cover cover-${v.type === 'release' ? 'overworld' : 'end'}">
-    <span class="cover-badge">${v.type === 'release' ? 'RELEASE' : 'SNAPSHOT'}</span><div class="cover-grid"></div><div class="cover-shine"></div>
-  </div><div class="card-body">
-    <div class="card-titles"><h3>${esc(v.id)}</h3>${done ? '<span class="played">INSTALADA</span>' : ''}${loader}</div>
-    <p>${v.type === 'release' ? 'Release estável' : esc(v.type)} · Mojang</p>
-    <div class="card-foot">
-      <button class="btn ${done ? 'ghost' : 'primary'}" data-action="${done ? 'noop' : 'install'}" data-id="${esc(v.id)}">
-        ${done ? '✔ Pronta' : 'Instalar'} <span>${done ? '' : '⇩'}</span>
-      </button>
+  return `<article class="card">
+    <div class="card-body">
+      <div class="card-titles"><h3>${esc(v.id)}</h3>${done ? '<span class="tag ok">INSTALADA</span>' : ''}${loader}</div>
+      <p>${v.type === 'release' ? 'Release estável' : esc(v.type)} · Mojang</p>
+      <div class="card-foot">
+        <button class="btn ${done ? 'ghost' : 'primary'}" data-action="${done ? 'noop' : 'install'}" data-id="${esc(v.id)}">
+          ${done ? '✔ Pronta' : 'Instalar ⇩'}
+        </button>
+      </div>
     </div>
-  </div></article>`;
+  </article>`;
 }
 
 function renderVersions() {
@@ -271,25 +160,165 @@ function renderVersions() {
     : '<div class="empty">Nada por aqui. Tenta outra busca.</div>';
 }
 
-async function load(quiet = false) {
-  try {
-    state.library = await window.omega.getLibrary();
-    state.library.versions = await window.omega.listVersions();
-    if (!state.selectedJava && javaInstances().length) state.selectedJava = javaInstances()[0].id;
-    render();
-    if (!quiet) toast('Biblioteca atualizada.');
-  } catch (err) {
-    toast(`Erro ao ler biblioteca: ${err.message}`, 'err');
+async function ensureVersions() {
+  if (!state.library) return;
+  if (!state.library.versions.length) {
+    try {
+      state.library.versions = await window.omega.listVersions();
+      renderVersions();
+    } catch (err) {
+      toast(`Manifesto da Mojang: ${err.message}`, 'err');
+    }
   }
 }
 
-function render() {
-  if (!state.library) return;
-  renderInstances();
-  renderBedrock();
-  renderVersions();
-  renderCatalog();
+/* ---------------- mods ---------------- */
+
+function providerFor(loader) {
+  const l = String(loader || '').toLowerCase();
+  if (l === 'fabric' || l === 'quilt') return 'modrinth';
+  if (l === 'forge' || l === 'neoforge') return 'curseforge';
+  return null;
 }
+
+function selectedModInstance() {
+  const java = javaInstances();
+  return java.find((i) => i.id === state.mods.instanceId) || java[0] || null;
+}
+
+function renderModSelect() {
+  const java = javaInstances();
+  const selected = selectedModInstance();
+  if (selected && !state.mods.instanceId) state.mods.instanceId = selected.id;
+  $('#mod-instance').innerHTML = java.length
+    ? java.map((i) => `<option value="${esc(i.id)}" ${i.id === state.mods.instanceId ? 'selected' : ''}>${esc(i.name)} · ${esc(i.loader || 'vanilla')}</option>`).join('')
+    : '<option value="">Nenhuma instância Java</option>';
+  $('#mod-instance').disabled = !java.length;
+  updateModProvider();
+}
+
+function updateModProvider() {
+  const inst = selectedModInstance();
+  const provider = inst ? providerFor(inst.loader) : null;
+  state.mods.provider = provider || 'modrinth';
+  $('#mod-provider').textContent = provider ? provider.toUpperCase() : 'SEM LOADER';
+  $('#mod-provider').dataset.provider = provider || 'none';
+  $('#mods-hint').textContent = !inst
+    ? 'Crie uma instância Java para instalar mods.'
+    : provider === 'curseforge'
+      ? `Forge/NeoForge → catálogo do CurseForge (exige CURSEFORGE_API_KEY).`
+      : provider === 'modrinth'
+        ? `Fabric/Quilt → catálogo do Modrinth.`
+        : 'A instância é vanilla: instale Fabric ou Forge para usar mods.';
+}
+
+function renderMods() {
+  renderModSelect();
+  const hits = state.mods.hits || [];
+  if (!hits.length) {
+    $('#mod-results').innerHTML = '<div class="empty">Escolha uma instância Java e busque um mod.</div>';
+    return;
+  }
+  $('#mod-results').innerHTML = hits.map((hit) => `<article class="mod-row">
+    <div class="mod-icon">${hit.icon ? `<img src="${esc(hit.icon)}" alt="" />` : '▦'}</div>
+    <div class="mod-body">
+      <h4>${esc(hit.title)} <span class="tag">${esc((hit.provider || '').toUpperCase())}</span></h4>
+      <p>${esc(hit.description || '')}</p>
+      <span class="mod-meta">${fmtNum(hit.downloads)} downloads</span>
+    </div>
+    <button class="btn primary" data-action="install-mod" data-id="${esc(hit.id)}">Instalar</button>
+  </article>`).join('');
+}
+
+async function searchMods() {
+  const inst = selectedModInstance();
+  if (!inst) { toast('Escolha uma instância Java primeiro.', 'err'); return; }
+  if (!providerFor(inst.loader)) { toast('A instância não tem loader (Fabric/Forge).', 'err'); return; }
+  state.mods.query = $('#mod-search').value.trim();
+  state.mods.instanceId = inst.id;
+  state.mods.loading = true;
+  $('#mod-results').innerHTML = '<div class="empty">Buscando...</div>';
+  try {
+    const data = await window.omega.searchMods({
+      query: state.mods.query,
+      type: 'mod',
+      loader: inst.loader,
+      version: inst.version || undefined,
+      limit: 24,
+    });
+    state.mods.hits = data.hits || [];
+    state.mods.provider = data.provider || 'modrinth';
+    renderMods();
+  } catch (err) {
+    state.mods.hits = [];
+    renderMods();
+    toast(`Catálogo: ${err.message}`, 'err');
+  } finally {
+    state.mods.loading = false;
+  }
+}
+
+/* ---------------- contas ---------------- */
+
+function setAccountCard(prefix, account) {
+  const online = account?.status === 'online' && account.profile;
+  const badge = $(`#${prefix}-badge`);
+  const status = $(`#${prefix}-status`);
+  const btn = $(`#${prefix}-btn`);
+  badge.textContent = online ? 'ONLINE' : (account?.status === 'pending' ? 'AGUARDANDO' : 'OFFLINE');
+  badge.classList.toggle('ok', !!online);
+  if (prefix === 'ms') {
+    status.textContent = online ? `${account.profile.name} · ${account.profile.id || ''}` : 'Nenhuma conta conectada.';
+  } else {
+    status.textContent = online ? `${account.profile.name}${account.profile.email ? ` · ${account.profile.email}` : ''}` : 'Nenhuma conta conectada.';
+  }
+  btn.textContent = online ? 'Sair' : 'Entrar';
+}
+
+function renderAccounts() {
+  setAccountCard('ms', state.auth);
+  setAccountCard('google', state.google);
+  const profile = state.profile;
+  if (!profile) return;
+  $('#profile-name').textContent = profile.player?.name || 'Jogador';
+  const linked = profile.linked || [];
+  $('#profile-linked').textContent = linked.length ? linked.map((l) => l.toUpperCase()).join(' + ') : 'NENHUMA CONTA';
+  $('#profile-note').textContent = linked.length
+    ? `Perfil montado com ${linked.join(' e ')}.`
+    : 'Entre com Microsoft e Google para montar seu perfil.';
+}
+
+async function loadProfile() {
+  try {
+    const [profile, auth, google] = await Promise.all([
+      window.omega.getProfile(), window.omega.authStatus(), window.omega.googleStatus(),
+    ]);
+    state.profile = profile;
+    state.auth = auth;
+    state.google = google;
+    renderAccounts();
+  } catch (err) {
+    toast(`Perfil: ${err.message}`, 'err');
+  }
+}
+
+window.omega.onAuth(async (payload) => {
+  if (!payload) return;
+  if (payload.status === 'online') toast(`Microsoft conectada como ${payload.profile.name}.`);
+  else if (payload.status === 'pending') toast(`Código Microsoft: ${payload.userCode}`);
+  else if (payload.status === 'error') toast(payload.error || 'Falha no login Microsoft.', 'err');
+  else if (payload.status === 'offline' && payload.error) toast(payload.error, 'err');
+  await loadProfile();
+});
+
+window.omega.onGoogle(async (payload) => {
+  if (!payload) return;
+  if (payload.status === 'online') toast(`Google conectado como ${payload.profile.name}.`);
+  else if (payload.status === 'pending') toast(`Código Google: ${payload.userCode}`);
+  else if (payload.status === 'error') toast(payload.error || 'Falha no login Google.', 'err');
+  else if (payload.status === 'offline' && payload.error) toast(payload.error, 'err');
+  await loadProfile();
+});
 
 /* ---------------- progresso e logs ---------------- */
 
@@ -354,192 +383,79 @@ window.addEventListener('unhandledrejection', (e) => {
   window.omega.logClient('error', `Promise rejeitada: ${reason}`);
 });
 
-/* ---------------- menu de contexto ---------------- */
+/* ---------------- carregar ---------------- */
 
-let ctx = null;
-
-function hideCtx() {
-  $('#ctx-menu').classList.add('hidden');
-  ctx = null;
-}
-
-function showCtx(x, y, items) {
-  const menu = $('#ctx-menu');
-  menu.innerHTML = items.map((it) => `<button data-ctx-action="${it.action}">${esc(it.label)}</button>`).join('');
-  menu.classList.remove('hidden');
-  const w = menu.offsetWidth;
-  const h = menu.offsetHeight;
-  menu.style.left = `${Math.min(x, window.innerWidth - w - 8)}px`;
-  menu.style.top = `${Math.min(y, window.innerHeight - h - 8)}px`;
-}
-
-document.addEventListener('contextmenu', (e) => {
-  const row = e.target.closest('[data-ctx]');
-  if (!row) return;
-  e.preventDefault();
-  ctx = { kind: row.dataset.ctx, id: row.dataset.id };
-  const items = ctx.kind === 'bedrock'
-    ? [
-      { action: 'props', label: 'Propriedades' },
-      { action: 'upload-resource', label: 'Enviar resource pack' },
-      { action: 'upload-addon', label: 'Enviar complemento' },
-      { action: 'open-folder', label: 'Abrir pasta' },
-    ]
-    : [
-      { action: 'props', label: 'Propriedades' },
-      { action: 'launch', label: 'Jogar' },
-      { action: 'open-folder', label: 'Abrir pasta' },
-    ];
-  showCtx(e.clientX, e.clientY, items);
-});
-
-$('#ctx-menu').addEventListener('click', async (e) => {
-  const btn = e.target.closest('[data-ctx-action]');
-  if (!btn || !ctx) return;
-  const { action } = btn.dataset;
-  const target = ctx;
-  hideCtx();
+async function load(quiet = false) {
   try {
-    if (action === 'props') await showProperties(target.id);
-    else if (action === 'launch') await launchItem(target.id);
-    else if (action === 'open-folder') {
-      const d = await window.omega.instanceDetails(target.id);
-      await window.omega.openPath(d.gameDir || d.dataDir);
-    } else if (action === 'upload-resource' || action === 'upload-addon') {
-      const kind = action === 'upload-resource' ? 'resource' : 'addon';
-      const res = await window.omega.uploadBedrock(target.id, kind);
-      if (res && res.length) toast(`${res.length} pacote(s) enviado(s).`);
-    }
+    state.library = await window.omega.getLibrary();
+    renderInstances();
+    renderVersions();
+    renderMods();
+    if (!quiet) toast('Biblioteca atualizada.');
   } catch (err) {
-    toast(`Não deu: ${err.message}`, 'err');
+    toast(`Erro ao ler biblioteca: ${err.message}`, 'err');
   }
-});
-
-async function showProperties(id) {
-  const d = await window.omega.instanceDetails(id);
-  const rows = d.edition === 'Bedrock'
-    ? [
-      ['Nome', d.name],
-      ['Edição', 'Bedrock'],
-      ['Versão', d.version || '—'],
-      ['APK', d.apk ? `${d.apk.name} · ${fmtBytes(d.apk.size)}` : 'nenhum'],
-      ['Dados', d.dataDir || '—'],
-    ]
-    : [
-      ['Nome', d.name],
-      ['Edição', 'Java'],
-      ['Loader', `${d.loader}${d.loaderVersion ? ` ${d.loaderVersion}` : ''}`],
-      ['Versão', d.version],
-      ['Mods', String(d.mods)],
-      ['Tamanho', fmtBytes(d.sizeBytes)],
-      ['Java', d.javaComponent ? `${d.javaComponent} (${d.javaMajor || '?'})` : 'do sistema'],
-      ['Pasta', d.gameDir],
-    ];
-  const worlds = d.worlds || [];
-  const worldsHtml = worlds.length
-    ? `<div class="world-list">${worlds.map((w) => `<div class="world-row">
-        <div class="world-main">
-          <strong>${esc(w.name)}</strong>
-          <span>${esc(w.edition)}${w.size ? ` · ${fmtBytes(w.size)}` : ''}</span>
-        </div>
-        <button class="btn ghost" data-action="open" data-path="${esc(w.path)}">Abrir pasta</button>
-      </div>`).join('')}</div>`
-    : '<div class="empty small">Sem mundos</div>';
-  $('#props-content').innerHTML = `<dl class="props-list">
-    ${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd${['Pasta', 'Dados'].includes(k) ? ' class="mono"' : ''}>${esc(v)}</dd>`).join('')}
-  </dl>
-  <section class="props-worlds">
-    <h3>Mundos</h3>
-    ${worldsHtml}
-  </section>`;
-  $('#props-modal').classList.remove('hidden');
-}
-
-function closeProps() {
-  $('#props-modal').classList.add('hidden');
 }
 
 /* ---------------- ações ---------------- */
 
-async function launchItem(id) {
-  const item = findItem(id);
+async function launchItem(item) {
   if (!item) throw new Error('Instância não encontrada.');
   await window.omega.launch(item);
-  toast(`Iniciando ${item.name}...`);
+  toast(`Iniciando ${item.name || `Bedrock ${item.bedrockVersion || ''}`}...`);
 }
-
-document.addEventListener('mousedown', (e) => {
-  if (!e.target.closest('#ctx-menu')) hideCtx();
-});
 
 document.addEventListener('click', async (e) => {
   const tabBtn = e.target.closest('[data-tab]');
   if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
-
-  const themeBtn = e.target.closest('[data-theme-set]');
-  if (themeBtn) { setTheme(themeBtn.dataset.themeSet); return; }
-
-  const row = e.target.closest('.inst-row');
-  if (row && !e.target.closest('[data-action]')) {
-    if (row.dataset.ctx === 'java') {
-      state.selectedJava = row.dataset.id;
-      renderInstances();
-      loadCatalog();
-    }
-    return;
-  }
 
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const act = btn.dataset.action;
   if (act === 'noop') return;
 
-  if (act === 'close-props') { closeProps(); return; }
-
-  if (act === 'open-url') {
-    await window.omega.openExternal(btn.dataset.url);
+  if (act === 'launch') {
+    const item = findItem(btn.dataset.id);
+    btn.disabled = true;
+    try { await launchItem(item); } catch (err) { toast(`Não deu: ${err.message}`, 'err'); }
+    finally { btn.disabled = false; }
     return;
   }
 
-  if (act === 'open') {
-    await window.omega.openPath(btn.dataset.path);
-    toast('Pasta aberta.');
-    return;
-  }
-
-  if (act === 'open-folder') {
-    const d = await window.omega.instanceDetails(btn.dataset.id);
-    await window.omega.openPath(d.gameDir || d.dataDir);
-    toast('Pasta aberta.');
-    return;
-  }
-
-  if (act === 'import-apk') {
+  if (act === 'launch-bedrock') {
+    btn.disabled = true;
     try {
-      const r = await window.omega.importApk();
-      if (r) { toast(`APK importado: ${r.name}`); await load(true); }
+      await launchItem({
+        edition: 'Bedrock', family: 'bedrock',
+        bedrockVersion: btn.dataset.version, dataDir: btn.dataset.dir,
+        name: `Bedrock ${btn.dataset.version}`,
+      });
+    } catch (err) { toast(`Não deu: ${err.message}`, 'err'); }
+    finally { btn.disabled = false; }
+    return;
+  }
+
+  if (act === 'folder') {
+    try {
+      const d = await window.omega.instanceDetails(btn.dataset.id);
+      await window.omega.openPath(d.gameDir || d.dataDir);
+      toast('Pasta aberta.');
     } catch (err) { toast(`Não deu: ${err.message}`, 'err'); }
     return;
   }
 
-  if (act === 'generic-apk') {
-    try {
-      const r = await window.omega.genericApk();
-      toast(`APK de teste gerado: ${r.name}`);
-      await load(true);
-    } catch (err) { toast(`Não deu: ${err.message}`, 'err'); }
+  if (act === 'mods') {
+    state.mods.instanceId = btn.dataset.id;
+    setTab('mods');
+    renderMods();
     return;
   }
 
   if (act === 'install') {
     const loader = $('#loader-select').value;
-    if (!loader) {
-      toast('Escolha um loader antes de instalar.', 'err');
-      setTab('install');
-      return;
-    }
+    if (!loader) { toast('Escolha um loader antes de instalar.', 'err'); return; }
     btn.disabled = true;
-    btn.innerHTML = 'Baixando...';
+    btn.textContent = 'Baixando...';
     try {
       await window.omega.installJava(btn.dataset.id, {
         loader,
@@ -549,70 +465,38 @@ document.addEventListener('click', async (e) => {
       toast('Versão instalada!');
       await load(true);
     } catch (err) { toast(`Não deu: ${err.message}`, 'err'); }
-    finally { btn.disabled = false; btn.innerHTML = 'Instalar <span>⇩</span>'; }
+    finally { btn.disabled = false; }
     return;
   }
 
   if (act === 'install-mod') {
-    const inst = selectedJavaInstance();
-    if (!inst) { toast('Selecione uma instância Java abaixo.', 'err'); return; }
-    if (!inst.loader || inst.loader === 'vanilla') { toast('A instância não tem loader (Fabric/Forge).', 'err'); return; }
-    if (inst.loader !== btn.dataset.loader) { toast(`Essa instância usa ${inst.loader}; o mod é ${btn.dataset.loader}.`, 'err'); return; }
-    const label = btn.innerHTML;
+    const inst = selectedModInstance();
+    if (!inst) { toast('Selecione uma instância Java.', 'err'); return; }
+    const label = btn.textContent;
     btn.disabled = true;
-    btn.innerHTML = 'Baixando...';
+    btn.textContent = 'Baixando...';
     try {
       const r = await window.omega.installMod(inst.id, btn.dataset.id);
-      toast(`Mod instalado: ${r.file}`);
+      toast(`Mod instalado: ${r.file} (${r.provider})`);
     } catch (err) {
       toast(`Não deu: ${err.message}`, 'err');
     } finally {
       btn.disabled = false;
-      btn.innerHTML = label;
-    }
-    return;
-  }
-
-  if (act === 'launch') {
-    const label = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '...';
-    try {
-      await launchItem(btn.dataset.id);
-    } catch (err) {
-      toast(`Não deu: ${err.message}`, 'err');
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = label;
+      btn.textContent = label;
     }
   }
 });
 
-$('#account-btn').addEventListener('click', async () => {
-  const btn = $('#account-btn');
-  const original = btn.textContent;
-  btn.disabled = true;
-  try {
-    if (state.auth?.status === 'online') {
-      await window.omega.authLogout();
-      state.auth = { status: 'offline', profile: null };
-      renderAuth();
-      toast('Conta desconectada. O Java volta ao modo offline.');
-    } else {
-      const result = await window.omega.authLogin();
-      if (result) {
-        state.auth = { status: 'pending' };
-        renderAuth();
-        toast(`Código Microsoft: ${result.userCode} — abrimos a página de login.`);
-        await window.omega.openExternal(result.verificationUri);
-      }
-    }
-  } catch (err) {
-    toast(`Login: ${err.message}`, 'err');
-  } finally {
-    btn.disabled = false;
-    if (!state.auth || state.auth.status !== 'online') btn.textContent = original;
-  }
+/* ---------------- botões fixos ---------------- */
+
+$('#btn-refresh').addEventListener('click', () => load(true));
+
+$('#open-prism').addEventListener('click', () => {
+  window.omega.openPrism().then(() => toast('Abrindo Prism...')).catch((err) => toast(`Prism: ${err.message}`, 'err'));
+});
+
+$('#bedrock-open').addEventListener('click', () => {
+  window.omega.openMcpelauncher().then(() => toast('Abrindo mcpelauncher...')).catch((err) => toast(`mcpelauncher: ${err.message}`, 'err'));
 });
 
 $('#bedrock-import').addEventListener('click', () => {
@@ -628,7 +512,58 @@ $('#bedrock-generic').addEventListener('click', () => {
   }).catch((err) => toast(`Não deu: ${err.message}`, 'err'));
 });
 
-$('#btn-refresh').addEventListener('click', () => load(true));
+$('#mod-instance').addEventListener('change', (e) => {
+  state.mods.instanceId = e.target.value;
+  state.mods.hits = [];
+  renderMods();
+});
+
+$('#mod-search-go').addEventListener('click', () => searchMods());
+$('#mod-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchMods(); });
+
+$('#ms-btn').addEventListener('click', async () => {
+  const btn = $('#ms-btn');
+  btn.disabled = true;
+  try {
+    if (state.auth?.status === 'online') {
+      await window.omega.authLogout();
+      toast('Conta Microsoft desconectada.');
+    } else {
+      const result = await window.omega.authLogin();
+      if (result) {
+        toast(`Código Microsoft: ${result.userCode}`);
+        await window.omega.openExternal(result.verificationUri);
+      }
+    }
+  } catch (err) {
+    toast(`Microsoft: ${err.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+    await loadProfile();
+  }
+});
+
+$('#google-btn').addEventListener('click', async () => {
+  const btn = $('#google-btn');
+  btn.disabled = true;
+  try {
+    if (state.google?.status === 'online') {
+      await window.omega.googleLogout();
+      toast('Conta Google desconectada.');
+    } else {
+      const result = await window.omega.googleLogin();
+      if (result) {
+        toast(`Código Google: ${result.userCode}`);
+        await window.omega.openExternal(result.verificationUri);
+      }
+    }
+  } catch (err) {
+    toast(`Google: ${err.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+    await loadProfile();
+  }
+});
 
 $('#btn-logs-clear').addEventListener('click', async () => {
   await window.omega.clearLogs();
@@ -640,27 +575,12 @@ $('#btn-logs-clear').addEventListener('click', async () => {
 
 $('#btn-logs-open').addEventListener('click', () => window.omega.openLogs());
 
-$('#mod-search-go').addEventListener('click', () => {
-  state.modQuery = $('#mod-search').value.trim();
-  loadCatalog();
-});
-$('#mod-search').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    state.modQuery = e.target.value.trim();
-    loadCatalog();
-  }
-});
-
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { hideCtx(); closeProps(); }
-});
+/* ---------------- relógio e boot ---------------- */
 
 function tickClock() {
   $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
-setTheme(state.theme);
 tickClock();
 setInterval(tickClock, 30_000);
-refreshAuth();
-load(true).then(() => { if (state.tab === 'java') loadCatalog(); });
+load(true).then(() => loadProfile());

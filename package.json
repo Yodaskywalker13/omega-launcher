@@ -1,7 +1,7 @@
 {
   "name": "omega-launcher",
-  "version": "0.1.0",
-  "description": "Omega Launcher — launcher retrô unificado para Minecraft Bedrock e Java",
+  "version": "0.2.0",
+  "description": "Omega Launcher — launcher retrô unificado de Minecraft Java (Prism) e Bedrock (mcpelauncher)",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",

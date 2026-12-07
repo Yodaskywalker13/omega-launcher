@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { P, readJson, fileExists, dirExists, dirSize } = require('./paths');
 const { externalBedrockDirs } = require('./bedrock');
+const { listPrismInstances } = require('./prism');
 
 function mtimeMs(file) {
   try { return fs.statSync(file).mtimeMs; } catch { return 0; }
@@ -37,10 +38,18 @@ function findMinecraftWorlds(root, maxDepth = 4, depth = 0, found = [], seen = n
 function javaWorlds(dataDir, withSize) {
   const storeFile = dataDir === P.data ? P.store : path.join(dataDir, 'instances.json');
   const store = readJson(storeFile, { instances: [] });
+  const sources = (store.instances || [])
+    .filter((inst) => inst.edition === 'Java')
+    .map((inst) => ({ id: inst.id, saves: path.join(dataDir, 'instances', inst.id, 'game', 'saves') }));
+  // Instâncias do Prism só entram quando lemos os dados reais do Omega.
+  if (dataDir === P.data) {
+    for (const inst of listPrismInstances()) {
+      sources.push({ id: inst.id, saves: path.join(inst.gameDir, 'saves') });
+    }
+  }
   const worlds = [];
-  for (const inst of store.instances || []) {
-    if (inst.edition !== 'Java') continue;
-    const saves = path.join(dataDir, 'instances', inst.id, 'game', 'saves');
+  for (const source of sources) {
+    const saves = source.saves;
     if (!dirExists(saves)) continue;
     let entries;
     try { entries = fs.readdirSync(saves, { withFileTypes: true }); } catch { continue; }
@@ -49,10 +58,10 @@ function javaWorlds(dataDir, withSize) {
       const worldPath = path.join(saves, entry.name);
       const levelDat = path.join(worldPath, 'level.dat');
       const item = {
-        id: `java:${inst.id}:${entry.name}`,
+        id: `java:${source.id}:${entry.name}`,
         name: entry.name,
         edition: 'Java',
-        instanceId: inst.id,
+        instanceId: source.id,
         path: worldPath,
         modified: modifiedIso(mtimeMs(levelDat) || mtimeMs(worldPath)),
       };

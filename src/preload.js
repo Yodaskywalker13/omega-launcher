@@ -18,6 +18,15 @@ contextBridge.exposeInMainWorld('omega', {
   authLogin: () => ipcRenderer.invoke('omega:authLogin'),
   authLogout: () => ipcRenderer.invoke('omega:authLogout'),
   onAuth: (cb) => ipcRenderer.on('omega:auth', (_event, payload) => cb(payload)),
+  // perfil e conta Google
+  getProfile: () => ipcRenderer.invoke('omega:getProfile'),
+  googleStatus: () => ipcRenderer.invoke('omega:googleStatus'),
+  googleLogin: () => ipcRenderer.invoke('omega:googleLogin'),
+  googleLogout: () => ipcRenderer.invoke('omega:googleLogout'),
+  onGoogle: (cb) => ipcRenderer.on('omega:google', (_event, payload) => cb(payload)),
+  // integrações externas
+  openPrism: () => ipcRenderer.invoke('omega:openPrism'),
+  openMcpelauncher: () => ipcRenderer.invoke('omega:openMcpelauncher'),
   // logs
   getLogs: (limit) => ipcRenderer.invoke('omega:getLogs', limit),
   clearLogs: () => ipcRenderer.invoke('omega:clearLogs'),

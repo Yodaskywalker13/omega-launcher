@@ -1,4 +1,4 @@
-// Store: instâncias, propriedades e biblioteca do launcher.
+// Store: instâncias (Omega + Prism), propriedades e biblioteca do launcher.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -6,8 +6,9 @@ const { execFileSync } = require('child_process');
 const { P, ensureDir, readJson, writeJson, fileExists, dirExists, dirSize } = require('./paths');
 const { log } = require('./logs');
 const { listVersions } = require('./java');
-const { listApks, listBedrockVersions, externalBedrockDirs, resolveBedrockData } = require('./bedrock');
+const { listApks, listBedrockVersions, externalBedrockDirs, resolveBedrockData, detectMcpelauncher } = require('./bedrock');
 const { listWorlds } = require('./worlds');
+const { prismRoot, listPrismInstances } = require('./prism');
 
 function init() {
   for (const d of [P.data, P.cache, P.versions, P.libraries, P.assets, P.apks, P.logs, P.forge, P.runtimes,
@@ -19,28 +20,40 @@ function init() {
 function defaultInstances() {
   return [
     {
-      id: 'omega-java', name: 'Overworld', subtitle: 'Minecraft Java · gerenciado pelo Omega',
+      id: 'omega-java', name: 'Overworld', subtitle: 'Minecraft Java · motor próprio do Omega',
       edition: 'Java', family: 'java', cover: 'overworld', badge: 'JAVA',
       version: '26.3', player: 'Omega',
     },
     {
-      id: 'omega-bedrock', name: 'Bedrock Edition', subtitle: 'Minecraft Bedrock · runtime embutido',
+      id: 'omega-bedrock', name: 'Bedrock Edition', subtitle: 'Minecraft Bedrock · mcpelauncher',
       edition: 'Bedrock', family: 'bedrock', cover: 'bedrock', badge: 'BEDROCK',
       apk: null, imported: false,
     },
   ];
 }
-function instanceInfo(instanceId) {
+
+function storedInstances() {
   const store = readJson(P.store, { instances: [] });
-  return (store.instances || []).find((i) => i.id === instanceId) || null;
+  return store.instances || [];
+}
+
+function allInstances() {
+  return [...storedInstances(), ...listPrismInstances()];
+}
+
+function instanceInfo(instanceId) {
+  return allInstances().find((i) => i.id === instanceId) || null;
 }
 
 function instanceGameDir(instanceId) {
+  const inst = instanceInfo(instanceId);
+  if (inst && inst.source === 'prism') return ensureDir(inst.gameDir);
   return ensureDir(path.join(P.data, 'instances', instanceId, 'game'));
 }
 
 function instanceLoader(inst) {
   if (!inst) return null;
+  if (inst.source === 'prism') return inst.loader || 'vanilla';
   const meta = readJson(path.join(P.versions, inst.version || '26.3', 'installed.json'), {});
   return meta.loader || 'vanilla';
 }
@@ -63,6 +76,23 @@ function instanceDetails(instanceId) {
     };
   }
 
+  if (inst.source === 'prism') {
+    const { listMods } = require('./mods');
+    const mods = listMods(instanceId);
+    const worlds = listWorlds({ withSize: true }).filter((w) => w.instanceId === inst.id);
+    return {
+      id: inst.id, name: inst.name, edition: 'Java', source: 'prism',
+      version: inst.version,
+      loader: inst.loader || 'vanilla',
+      loaderVersion: inst.loaderVersion || null,
+      javaMajor: null, javaComponent: null,
+      mods: mods.length,
+      sizeBytes: dirSize(inst.gameDir),
+      gameDir: inst.gameDir,
+      worlds,
+    };
+  }
+
   const id = inst.version || '26.3';
   const meta = readJson(path.join(P.versions, id, 'installed.json'), {});
   const gameDir = path.join(P.data, 'instances', inst.id, 'game');
@@ -70,7 +100,7 @@ function instanceDetails(instanceId) {
   const mods = listMods(instanceId);
   const worlds = listWorlds({ withSize: true }).filter((w) => w.instanceId === inst.id);
   return {
-    id: inst.id, name: inst.name, edition: inst.edition || 'Java',
+    id: inst.id, name: inst.name, edition: inst.edition || 'Java', source: 'omega',
     version: id,
     loader: meta.loader || 'vanilla',
     loaderVersion: meta.loaderVersion || null,
@@ -126,12 +156,21 @@ function uploadBedrockFiles(instanceId, kind, files) {
   }
   return installed;
 }
+
 function getLibrary() {
   init();
-  const store = readJson(P.store, { instances: defaultInstances() });
   const bedrockVersions = [P.bedrockData, ...externalBedrockDirs()]
     .flatMap((d) => listBedrockVersions(d).map((v) => ({ dir: d, version: v })));
-  const instances = (store.instances || []).map((i) => {
+  const instances = allInstances().map((i) => {
+    if (i.source === 'prism') {
+      return {
+        ...i,
+        installed: true,
+        loader: i.loader || 'vanilla',
+        loaderVersion: i.loaderVersion || null,
+        subtitle: i.subtitle || `Prism · Java ${i.version || '?'}`,
+      };
+    }
     const meta = i.edition === 'Java'
       ? readJson(path.join(P.versions, i.version || '26.3', 'installed.json'), null)
       : null;
@@ -141,30 +180,40 @@ function getLibrary() {
       : (bedrockVersions[0] || {}).version;
     return {
       ...i,
+      source: 'omega',
       loader: meta ? (meta.loader || 'vanilla') : null,
       loaderVersion: meta ? (meta.loaderVersion || null) : null,
       bedrockVersion: bedVer || i.bedrockVersion || null,
       subtitle: i.edition === 'Java'
-        ? `Java ${i.version || '26.3'}${loader} · motor próprio`
-        : (bedVer ? `Bedrock ${bedVer} · runtime embutido` : 'Bedrock · importe um APK'),
+        ? `Java ${i.version || '26.3'}${loader} · motor do Omega`
+        : (bedVer ? `Bedrock ${bedVer} · mcpelauncher` : 'Bedrock · importe um APK'),
       badge: i.edition === 'Java' ? 'JAVA' : 'BEDROCK',
       installed: i.edition !== 'Java' || !!meta,
     };
   });
   const apks = listApks();
   const worlds = listWorlds();
+  const root = prismRoot();
+  const runtime = detectMcpelauncher();
   return {
     instances,
     worlds,
     servers: require('../servers.js'),
     apks,
     bedrockVersions,
+    bedrockRuntime: { kind: runtime.kind, appId: runtime.appId || null },
+    prism: { root, available: !!root },
     versions: listVersions(40),
-    counts: { bedrock: instances.filter((i) => i.edition === 'Bedrock').length, java: instances.filter((i) => i.edition === 'Java').length, worlds: worlds.length },
+    counts: {
+      bedrock: instances.filter((i) => i.edition === 'Bedrock').length,
+      java: instances.filter((i) => i.edition === 'Java').length,
+      worlds: worlds.length,
+      prism: instances.filter((i) => i.source === 'prism').length,
+    },
   };
 }
 
 module.exports = {
-  defaultInstances, init, instanceInfo, instanceGameDir, instanceLoader,
+  defaultInstances, init, allInstances, instanceInfo, instanceGameDir, instanceLoader,
   instanceDetails, uploadBedrockFiles, getLibrary,
 };

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builda o Omega Launcher como AppImage autocontido:
-# Electron + runtime Bedrock + app — sem depender de nenhum launcher externo.
+# Builda o Omega Launcher como AppImage:
+# Electron + app. O runtime Bedrock do mcpelauncher é opcional (MCPELAUNCHER_DIR).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,10 +14,6 @@ if [[ ! -x "$TOOL" ]]; then
   echo "Baixe: curl -L -o $TOOL https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage" >&2
   exit 1
 fi
-if [[ ! -d "$MCPE/usr/lib" ]]; then
-  echo "Runtime mcpelauncher não encontrado em $MCPE" >&2
-  exit 1
-fi
 
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/resources/app" "$APPDIR/usr/resources/runtime"
@@ -28,11 +24,16 @@ cp -a "$ROOT/node_modules/electron/dist/." "$APPDIR/usr/"
 echo "[2/5] Aplicação..."
 cp -a "$ROOT/src" "$ROOT/assets" "$ROOT/package.json" "$APPDIR/usr/resources/app/"
 
-echo "[3/5] Runtime Bedrock embutido..."
-cp -a "$MCPE/usr/bin/mcpelauncher-client" "$APPDIR/usr/resources/runtime/"
-cp -a "$MCPE/usr/bin/mcpelauncher-extract" "$APPDIR/usr/resources/runtime/"
-cp -a "$MCPE/usr/lib" "$APPDIR/usr/resources/runtime/lib"
-cp -a "$MCPE/usr/share/mcpelauncher" "$APPDIR/usr/resources/runtime/share"
+echo "[3/5] Runtime Bedrock (opcional)..."
+if [[ -d "$MCPE/usr/lib" ]]; then
+  cp -a "$MCPE/usr/bin/mcpelauncher-client" "$APPDIR/usr/resources/runtime/"
+  cp -a "$MCPE/usr/bin/mcpelauncher-extract" "$APPDIR/usr/resources/runtime/"
+  cp -a "$MCPE/usr/lib" "$APPDIR/usr/resources/runtime/lib"
+  cp -a "$MCPE/usr/share/mcpelauncher" "$APPDIR/usr/resources/runtime/share"
+  echo "  runtime embutido de $MCPE"
+else
+  echo "  sem runtime local em $MCPE; o app usará o mcpelauncher instalado (Flatpak)"
+fi
 
 echo "[4/5] AppRun e metadados..."
 cat > "$APPDIR/AppRun" <<'EOF'
@@ -49,7 +50,7 @@ cat > "$APPDIR/omega-launcher.desktop" <<'EOF'
 Type=Application
 Version=1.0
 Name=Omega Launcher
-Comment=Launcher retrô independente para Minecraft Bedrock e Java
+Comment=Launcher retrô unificado de Minecraft Java (Prism) e Bedrock (mcpelauncher)
 Exec=AppRun
 Icon=omega-launcher
 Terminal=false

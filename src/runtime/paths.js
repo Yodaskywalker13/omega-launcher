@@ -8,6 +8,9 @@ const DATA = path.join(HOME, '.local/share/omega-launcher');
 const P = {
   data: DATA,
   store: path.join(DATA, 'instances.json'),
+  config: path.join(DATA, 'config.json'),
+  profile: path.join(DATA, 'profile.json'),
+  googleAuth: path.join(DATA, 'google.json'),
   cache: path.join(DATA, 'cache'),
   versions: path.join(DATA, 'versions'),
   libraries: path.join(DATA, 'libraries'),

@@ -1,4 +1,4 @@
-// Bedrock: runtime embutido, APKs e mundos do mcpelauncher.
+// Bedrock: runtime do mcpelauncher (Flatpak ou instalação local), APKs e mundos.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -6,7 +6,9 @@ const { spawn, spawnSync, execFileSync } = require('child_process');
 const { HOME, P, ensureDir, readJson, writeJson, fileExists, dirExists } = require('./paths');
 const { log, pipeToLog } = require('./logs');
 
-/* ---------------- Bedrock ---------------- */
+const FLATPAK_ID = 'io.mrarm.mcpelauncher';
+
+/* ---------------- Runtime ---------------- */
 
 function runtimeRoot() {
   const candidates = [
@@ -27,7 +29,54 @@ function runtimePaths(root) {
   };
 }
 
+function flatpakInstalled({ exec = spawnSync } = {}) {
+  try {
+    const r = exec('flatpak', ['info', FLATPAK_ID], { encoding: 'utf8', timeout: 15000 });
+    return !!r && r.status === 0;
+  } catch { return false; }
+}
+
+// Detecta como o mcpelauncher está disponível: runtime local, Flatpak ou nada.
+// `root` e `exec` são injetáveis para os testes.
+function detectMcpelauncher({ exec = spawnSync, env = process.env, root } = {}) {
+  const runtime = root !== undefined ? root : (env.MCPELAUNCHER_RUNTIME || runtimeRoot());
+  if (runtime) return { kind: 'local', root: runtime, ...runtimePaths(runtime) };
+  if (env.MCPELAUNCHER_FLATPAK !== '0' && flatpakInstalled({ exec })) {
+    return { kind: 'flatpak', appId: FLATPAK_ID };
+  }
+  return { kind: 'none' };
+}
+
+// Comando de launch do Bedrock. Função pura para os testes.
+function buildBedrockLaunch({ mode, gameDir, dataDir, cacheDir, modsDir }) {
+  const baseArgs = ['--game-dir', gameDir, '--data-dir', dataDir, '--cache-dir', cacheDir];
+  if (modsDir) baseArgs.push('--mods', modsDir);
+  if (mode && mode.kind === 'flatpak') {
+    return {
+      cmd: 'flatpak',
+      args: ['run', '--command=mcpelauncher-client', mode.appId || FLATPAK_ID, ...baseArgs],
+      env: { ...process.env },
+    };
+  }
+  if (mode && mode.kind === 'local') {
+    return {
+      cmd: mode.bin,
+      args: baseArgs,
+      cwd: mode.root,
+      env: {
+        ...process.env,
+        APPDIR: mode.root,
+        LD_LIBRARY_PATH: [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':'),
+      },
+    };
+  }
+  throw new Error('Runtime Bedrock indisponível (instale o mcpelauncher).');
+}
+
+/* ---------------- APKs ---------------- */
+
 function listApks() {
+  if (!dirExists(P.apks)) return [];
   return fs.readdirSync(P.apks).filter((f) => /\.apk$/i.test(f)).map((f) => ({
     name: f, path: path.join(P.apks, f), size: fs.statSync(path.join(P.apks, f)).size,
   }));
@@ -35,6 +84,7 @@ function listApks() {
 
 function importApk(src) {
   if (!src || !fileExists(src)) throw new Error('APK não encontrado');
+  ensureDir(P.apks);
   const dest = path.join(P.apks, path.basename(src));
   if (!fileExists(dest)) fs.copyFileSync(src, dest);
   log('info', `APK importado: ${dest}`);
@@ -42,6 +92,7 @@ function importApk(src) {
 }
 
 function createGenericApk() {
+  ensureDir(P.apks);
   const name = 'Minecraft-generic.apk';
   const dest = path.join(P.apks, name);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-apk-'));
@@ -58,6 +109,8 @@ function createGenericApk() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+
+/* ---------------- Versões e dados ---------------- */
 
 function listBedrockVersions(dataDir) {
   const vdir = path.join(dataDir, 'versions');
@@ -76,7 +129,7 @@ function listBedrockVersions(dataDir) {
     .sort(cmp);
 }
 
-// Instalações do mcpelauncher já existentes na máquina (odd local e flatpak)
+// Instalações do mcpelauncher já existentes na máquina (local e Flatpak).
 function externalBedrockDirs() {
   return [
     process.env.MCPE_DATA_DIR,
@@ -97,11 +150,13 @@ function resolveBedrockData(inst) {
   return null;
 }
 
+/* ---------------- Launch ---------------- */
+
 // Traduz erros conhecidos do runtime Bedrock em orientação acionável.
 function explainBedrockError(line) {
   const text = String(line || '');
   if (/pthread_sigmask|undefined symbol/i.test(text)) {
-    return 'Bedrock incompatível com o runtime embutido (bug upstream: pthread_sigmask). Atualize o mcpelauncher ou use uma versão compatível.';
+    return 'Bedrock incompatível com o runtime embutido do mcpelauncher (bug upstream: pthread_sigmask). Atualize o mcpelauncher ou use uma versão compatível.';
   }
   if (/error while loading shared libraries/i.test(text)) {
     const m = text.match(/error while loading shared libraries:?\s*([^:\s]+)/i);
@@ -111,39 +166,50 @@ function explainBedrockError(line) {
   return null;
 }
 
-function launchBedrock(inst) {
-  const root = runtimeRoot();
-  if (!root) {
-    log('error', 'Runtime Bedrock não encontrado');
-    throw new Error('Runtime Bedrock não está embutido neste build');
+function extractApk(apk, dest, mode = detectMcpelauncher()) {
+  ensureDir(path.dirname(dest));
+  let r;
+  if (mode.kind === 'flatpak') {
+    r = spawnSync('flatpak', ['run', '--command=mcpelauncher-extract', mode.appId || FLATPAK_ID, apk, dest], {
+      encoding: 'utf8', timeout: 10 * 60 * 1000,
+    });
+  } else if (mode.kind === 'local') {
+    const extractor = path.join(path.dirname(mode.bin), 'mcpelauncher-extract');
+    r = spawnSync(fileExists(extractor) ? extractor : mode.bin, fileExists(extractor) ? [apk, dest] : ['--import-file-path', apk], {
+      env: { ...process.env, APPDIR: mode.root, LD_LIBRARY_PATH: [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':') },
+      cwd: mode.root, encoding: 'utf8', timeout: 10 * 60 * 1000,
+    });
+  } else {
+    throw new Error('mcpelauncher não encontrado para extrair o APK.');
   }
-  const { bin, lib } = runtimePaths(root);
+  if (r.stdout) r.stdout.split('\n').filter(Boolean).forEach((l) => log('game', l));
+  if (r.stderr) r.stderr.split('\n').filter(Boolean).forEach((l) => log('game-err', l));
+  return r.status === 0;
+}
 
-  // 1) onde ficam as versões: Omega, instância, ou uma instalação mcpelauncher existente
-  const ownData = P.bedrockData;
+function launchBedrock(inst) {
+  const mode = detectMcpelauncher();
+  if (mode.kind === 'none') {
+    log('error', 'mcpelauncher não encontrado');
+    throw new Error('mcpelauncher não encontrado. Instale o Flatpak io.mrarm.mcpelauncher ou defina MCPELAUNCHER_RUNTIME.');
+  }
+
   let dataDir = null;
   let version = null;
   const resolved = resolveBedrockData(inst);
   if (resolved) ({ dataDir, version } = resolved);
 
-  // 2) sem versão: extrai o APK importado com o extrator oficial
   if (!version) {
     const apk = inst.apk && fileExists(inst.apk) ? inst.apk : (listApks()[0] || {}).path;
     if (!apk) {
       log('error', 'Bedrock: nenhum APK importado');
       throw new Error('Importe um APK do Minecraft Bedrock primeiro');
     }
-    dataDir = ownData;
+    dataDir = P.bedrockData;
     const name = path.basename(apk, path.extname(apk)).replace(/[^\w.\-]+/g, '_');
     const dest = path.join(dataDir, 'versions', name);
-    const extractor = path.join(path.dirname(bin), 'mcpelauncher-extract');
     log('info', `Extraindo ${path.basename(apk)} para ${dest}`);
-    const r = spawnSync(fileExists(extractor) ? extractor : bin, fileExists(extractor) ? [apk, dest] : ['--import-file-path', apk], {
-      env: { ...process.env, APPDIR: root, LD_LIBRARY_PATH: [lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':') },
-      cwd: root, encoding: 'utf8', timeout: 10 * 60 * 1000,
-    });
-    if (r.stdout) r.stdout.split('\n').filter(Boolean).forEach((l) => log('game', l));
-    if (r.stderr) r.stderr.split('\n').filter(Boolean).forEach((l) => log('game-err', l));
+    extractApk(apk, dest, mode);
     const extracted = listBedrockVersions(dataDir);
     if (!extracted.length) throw new Error('Não foi possível extrair o APK (veja os logs)');
     version = inst.bedrockVersion && extracted.includes(inst.bedrockVersion) ? inst.bedrockVersion : extracted[0];
@@ -151,12 +217,12 @@ function launchBedrock(inst) {
 
   const gameDir = path.join(dataDir, 'versions', version);
   const cacheDir = ensureDir(path.join(dataDir, 'cache'));
-  const env = { ...process.env };
-  env.APPDIR = root;
-  env.LD_LIBRARY_PATH = [lib, env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':');
-  const args = ['--game-dir', gameDir, '--data-dir', dataDir, '--cache-dir', cacheDir];
-  log('info', `Iniciando Bedrock ${version} (${dataDir})`);
-  const child = spawn(bin, args, { env, cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const modsDir = inst && inst.modsDir && dirExists(inst.modsDir) ? inst.modsDir : null;
+  const launch = buildBedrockLaunch({ mode, gameDir, dataDir, cacheDir, modsDir });
+  log('info', `Iniciando Bedrock ${version} via mcpelauncher (${mode.kind}) em ${dataDir}`);
+  const child = spawn(launch.cmd, launch.args, {
+    env: launch.env, cwd: launch.cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
   pipeToLog(child.stdout, 'game');
   const explained = new Set();
   pipeToLog(child.stderr, 'game-err', (line) => {
@@ -170,11 +236,33 @@ function launchBedrock(inst) {
     log(code ? 'error' : 'info', `Bedrock terminou (código ${code}${signal ? `, sinal ${signal}` : ''})`);
   });
   child.unref();
-  return { cmd: 'mcpelauncher-client', version, args: args.length };
+  return { cmd: launch.cmd, version, args: launch.args.length, runtime: mode.kind };
+}
+
+function openMcpelauncher(mode = detectMcpelauncher()) {
+  if (mode.kind === 'flatpak') {
+    const child = spawn('flatpak', ['run', mode.appId || FLATPAK_ID], { detached: true, stdio: 'ignore' });
+    child.once('error', (err) => log('error', `mcpelauncher: ${err.message}`));
+    child.unref();
+    return { cmd: 'flatpak', args: ['run', mode.appId || FLATPAK_ID] };
+  }
+  if (mode.kind === 'local') {
+    const ui = path.join(path.dirname(mode.bin), 'mcpelauncher-ui-qt');
+    const bin = fileExists(ui) ? ui : mode.bin;
+    const child = spawn(bin, [], {
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, APPDIR: mode.root, LD_LIBRARY_PATH: [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':') },
+    });
+    child.once('error', (err) => log('error', `mcpelauncher: ${err.message}`));
+    child.unref();
+    return { cmd: bin, args: [] };
+  }
+  throw new Error('mcpelauncher não encontrado.');
 }
 
 module.exports = {
-  runtimeRoot, runtimePaths, listApks, importApk, createGenericApk,
-  listBedrockVersions, externalBedrockDirs, resolveBedrockData, launchBedrock,
-  explainBedrockError,
+  FLATPAK_ID, runtimeRoot, runtimePaths, flatpakInstalled, detectMcpelauncher, buildBedrockLaunch,
+  listApks, importApk, createGenericApk, listBedrockVersions, externalBedrockDirs,
+  resolveBedrockData, extractApk, launchBedrock, openMcpelauncher, explainBedrockError,
 };

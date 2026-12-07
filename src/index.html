@@ -7,14 +7,8 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app" id="app" data-theme="overworld">
-    <!-- Texturas de fundo: céu pixelado + nuvens + grama -->
-    <div class="bg-sky" aria-hidden="true"></div>
-    <div class="bg-clouds" aria-hidden="true"></div>
-    <div class="bg-ground" aria-hidden="true"></div>
-    <div class="bg-vignette" aria-hidden="true"></div>
-
-    <aside class="sidebar glass">
+  <div class="app" id="app">
+    <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 64 64" shape-rendering="crispEdges">
@@ -36,110 +30,118 @@
       </div>
 
       <nav class="nav">
-        <button class="nav-item active" data-tab="java">
-          <span class="nav-ico">▣</span><span>Java</span>
-        </button>
-        <button class="nav-item" data-tab="bedrock">
-          <span class="nav-ico">◆</span><span>Bedrock</span>
-        </button>
-        <button class="nav-item" data-tab="install">
-          <span class="nav-ico">⇩</span><span>Instalar</span>
-        </button>
-        <button class="nav-item" data-tab="logs">
-          <span class="nav-ico">≡</span><span>Logs</span>
-        </button>
+        <button class="nav-item active" data-tab="jogar"><span class="nav-ico">▶</span><span>Jogar</span></button>
+        <button class="nav-item" data-tab="mods"><span class="nav-ico">▦</span><span>Mods</span></button>
+        <button class="nav-item" data-tab="contas"><span class="nav-ico">☺</span><span>Contas</span></button>
+        <button class="nav-item" data-tab="instalar"><span class="nav-ico">⇩</span><span>Instalar</span></button>
+        <button class="nav-item" data-tab="logs"><span class="nav-ico">≡</span><span>Logs</span></button>
       </nav>
 
-      <div class="sidebar-section account-section">
-        <span class="section-label">CONTA</span>
-        <div class="account-box">
-          <span class="account-status" id="account-status">Offline</span>
-          <button class="btn ghost" id="account-btn">Entrar</button>
-        </div>
-      </div>
-
-      <div class="sidebar-section">
-        <span class="section-label">TEMA</span>
-        <div class="themes" id="themes">
-          <button class="theme-dot overworld active" data-theme-set="overworld" title="Overworld"></button>
-          <button class="theme-dot nether" data-theme-set="nether" title="Nether"></button>
-          <button class="theme-dot end" data-theme-set="end" title="End"></button>
-        </div>
-      </div>
-
       <div class="sidebar-foot">
-        <div class="stat-row"><span>Bedrock</span><b id="stat-bedrock">0</b></div>
         <div class="stat-row"><span>Java</span><b id="stat-java">0</b></div>
+        <div class="stat-row"><span>Bedrock</span><b id="stat-bedrock">0</b></div>
         <div class="stat-row"><span>Mundos</span><b id="stat-worlds">0</b></div>
-        <div class="foot-note">feito pra jogar, não pra trabalhar</div>
+        <div class="foot-note" id="foot-runtime">carregando integrações...</div>
       </div>
     </aside>
 
     <main class="main">
-      <header class="topbar glass">
-        <div class="topbar-title" id="topbar-title">JAVA · INSTÂNCIAS E MODS</div>
+      <header class="topbar">
+        <div class="topbar-title" id="topbar-title">JOGAR · SESSÕES JAVA E BEDROCK</div>
         <div class="topbar-actions">
           <span class="pill" id="clock">--:--</span>
           <button class="icon-btn" id="btn-refresh" title="Recarregar biblioteca">⟳</button>
         </div>
       </header>
 
-      <!-- ================= JAVA ================= -->
-      <section class="tab active" id="tab-java">
+      <!-- ================= JOGAR ================= -->
+      <section class="tab active" id="tab-jogar">
         <div class="split">
           <div class="pane">
             <div class="pane-head">
-              <h2>Catálogo de mods</h2>
-              <div class="catalog-search">
-                <input id="mod-search" type="text" placeholder="Buscar mods no Modrinth..." autocomplete="off" />
-                <button class="btn primary" id="mod-search-go">Buscar</button>
+              <h2>Java</h2>
+              <div class="pane-actions">
+                <span class="count" id="count-java">0</span>
+                <button class="btn ghost small" id="open-prism">Abrir Prism</button>
               </div>
             </div>
-            <div class="catalog-loaders" id="mod-catalog"></div>
-          </div>
-          <div class="pane pane-instances">
-            <div class="pane-head">
-              <h2>Instâncias Java</h2>
-              <span class="count" id="count-java">0</span>
-            </div>
+            <p class="pane-hint">Instâncias do Prism Launcher e do motor próprio do Omega.</p>
             <div class="instance-list" id="java-instances"></div>
           </div>
-        </div>
-      </section>
-
-      <!-- ================= BEDROCK ================= -->
-      <section class="tab" id="tab-bedrock">
-        <div class="split">
           <div class="pane">
             <div class="pane-head">
               <h2>Bedrock</h2>
-              <span class="count" id="count-bedrock">0</span>
-            </div>
-            <div class="instance-list" id="bedrock-instances"></div>
-            <div class="apk-box" id="apk-box">Nenhum APK importado.</div>
-          </div>
-          <div class="pane">
-            <div class="pane-head">
-              <h2>APKs &amp; fontes</h2>
               <div class="pane-actions">
-                <button class="btn ghost" id="bedrock-generic">APK de teste</button>
-                <button class="btn primary" id="bedrock-import">Importar APK</button>
+                <span class="count" id="count-bedrock">0</span>
+                <button class="btn ghost small" id="bedrock-open">mcpelauncher</button>
               </div>
             </div>
-            <div class="catalog" id="bedrock-catalog"></div>
+            <p class="pane-hint" id="bedrock-hint">Runtime Bedrock via mcpelauncher.</p>
+            <div class="instance-list" id="bedrock-instances"></div>
+            <div class="row-actions">
+              <button class="btn ghost" id="bedrock-import">Importar APK</button>
+              <button class="btn ghost" id="bedrock-generic">APK de teste</button>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- ================= INSTALAR (Java) ================= -->
-      <section class="tab" id="tab-install">
+      <!-- ================= MODS ================= -->
+      <section class="tab" id="tab-mods">
+        <div class="mods-toolbar">
+          <label class="field">
+            <span>INSTÂNCIA</span>
+            <select id="mod-instance"></select>
+          </label>
+          <label class="field grow">
+            <span>BUSCA</span>
+            <input id="mod-search" type="text" placeholder="Nome do mod..." autocomplete="off" />
+          </label>
+          <button class="btn primary" id="mod-search-go">Buscar</button>
+          <span class="provider-badge" id="mod-provider">MODRINTH</span>
+        </div>
+        <p class="tab-hint" id="mods-hint">Fabric usa o catálogo do Modrinth; Forge usa o CurseForge.</p>
+        <div class="mod-results" id="mod-results">
+          <div class="empty">Escolha uma instância Java e busque um mod.</div>
+        </div>
+      </section>
+
+      <!-- ================= CONTAS ================= -->
+      <section class="tab" id="tab-contas">
+        <div class="account-grid">
+          <article class="account-card">
+            <header><h2>Microsoft</h2><span class="tag" id="ms-badge">OFFLINE</span></header>
+            <p id="ms-status">Nenhuma conta conectada.</p>
+            <p class="muted">Login do jogo: Java (Mojang) e sessão Xbox usada pelo Bedrock.</p>
+            <button class="btn primary" id="ms-btn">Entrar</button>
+          </article>
+          <article class="account-card">
+            <header><h2>Google</h2><span class="tag" id="google-badge">OFFLINE</span></header>
+            <p id="google-status">Nenhuma conta conectada.</p>
+            <p class="muted">Vinculada ao perfil do jogador (nome, e-mail e avatar).</p>
+            <button class="btn primary" id="google-btn">Entrar</button>
+          </article>
+        </div>
+        <div class="profile-card">
+          <span class="section-label">PERFIL DO JOGADOR</span>
+          <div class="profile-line">
+            <strong id="profile-name">Jogador</strong>
+            <span class="tag" id="profile-linked">NENHUMA CONTA</span>
+          </div>
+          <p class="muted" id="profile-note">Entre com Microsoft e Google para montar seu perfil.</p>
+          <p class="muted">No Bedrock, o mcpelauncher usa a sessão Microsoft/Xbox do jogo. O Mojang não aceita login Google para jogar Bedrock — a conta Google fica vinculada ao perfil do launcher.</p>
+        </div>
+      </section>
+
+      <!-- ================= INSTALAR ================= -->
+      <section class="tab" id="tab-instalar">
         <div class="section-head">
           <h2>Versões do Minecraft Java</h2>
           <span class="count" id="count-versions">0</span>
         </div>
-        <p class="tab-hint">Baixadas direto da Mojang pelo Omega — zero launcher externo.</p>
-        <div class="install-options glass">
-          <label class="opt">
+        <p class="tab-hint">Baixadas direto da Mojang pelo Omega. Para jogar pelo Prism, use as instâncias dele na aba Jogar.</p>
+        <div class="install-options">
+          <label class="field">
             <span>LOADER</span>
             <select id="loader-select">
               <option value="">Escolha um loader...</option>
@@ -148,7 +150,7 @@
               <option value="forge">Forge</option>
             </select>
           </label>
-          <label class="opt">
+          <label class="field">
             <span>MEMÓRIA</span>
             <select id="memory-select">
               <option value="2G">2 GB</option>
@@ -157,13 +159,12 @@
               <option value="8G">8 GB</option>
             </select>
           </label>
-          <label class="opt check">
+          <label class="check">
             <input type="checkbox" id="java-runtime-check" checked />
             <span>BAIXAR O JAVA EXIGIDO PELA VERSÃO</span>
           </label>
-          <p class="opt-hint">O loader é obrigatório antes de instalar qualquer versão Java. Fabric baixa direto do meta oficial; Forge usa o instalador oficial. O Java oficial da Mojang é baixado quando a opção está marcada.</p>
         </div>
-        <div class="progress-panel" id="progress-panel">
+        <div class="progress-panel hidden" id="progress-panel">
           <div class="progress-top"><span id="progress-phase">—</span><span id="progress-pct">0%</span></div>
           <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
           <div class="progress-text" id="progress-text">Pronto.</div>
@@ -177,28 +178,16 @@
           <h2>Logs</h2>
           <span class="count" id="count-logs">0</span>
         </div>
-        <p class="tab-hint">Eventos do launcher, saída do jogo e erros. Arquivo: ~/.local/share/omega-launcher/logs/launcher.log</p>
+        <p class="tab-hint">Eventos do launcher, saída dos jogos e erros. Arquivo: ~/.local/share/omega-launcher/logs/launcher.log</p>
         <div class="logs-toolbar">
           <button class="btn ghost" id="btn-logs-clear">Limpar</button>
           <button class="btn ghost" id="btn-logs-open">Abrir pasta</button>
-          <label class="log-check"><input type="checkbox" id="logs-autoscroll" checked /> auto-scroll</label>
+          <label class="check inline"><input type="checkbox" id="logs-autoscroll" checked /> auto-scroll</label>
           <span class="logs-legend"><i class="lvl info"></i>info <i class="lvl warn"></i>aviso <i class="lvl error"></i>erro <i class="lvl game"></i>jogo</span>
         </div>
         <div class="log-view" id="log-view"></div>
       </section>
     </main>
-
-    <div class="ctx-menu hidden" id="ctx-menu"></div>
-
-    <div class="modal-backdrop hidden" id="props-modal">
-      <div class="modal props">
-        <header class="modal-head">
-          <h2>Propriedades</h2>
-          <button class="icon-btn" data-action="close-props" title="Fechar">✕</button>
-        </header>
-        <div class="props-body" id="props-content"></div>
-      </div>
-    </div>
 
     <div class="toast" id="toast" role="status"></div>
   </div>
