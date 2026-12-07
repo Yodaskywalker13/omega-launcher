@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseIni, instanceSummary, listPrismInstances } = require('../src/runtime/prism');
+const { parseIni, instanceSummary, listPrismInstances, prismAccounts, prismMicrosoftClientId } = require('../src/runtime/prism');
 
 test('parseIni lê seções, comentários e valores com =', () => {
   const ini = parseIni([
@@ -75,4 +75,27 @@ test('listPrismInstances lê instance.cfg e mmc-pack.json', () => {
 
 test('listPrismInstances devolve [] sem raiz', () => {
   assert.deepStrictEqual(listPrismInstances(null), []);
+});
+
+test('prismAccounts lê contas e o client ID Microsoft do Prism', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-prism-'));
+  try {
+    const root = path.join(tmp, 'PrismLauncher');
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, 'accounts.json'), JSON.stringify({
+      accounts: [
+        { profile: { name: 'A', id: 'u1' }, 'msa-client-id': 'cid-1' },
+        { profile: { name: 'B', id: 'u2' } },
+      ],
+    }));
+    assert.deepStrictEqual(prismAccounts(root), [
+      { name: 'A', uuid: 'u1', clientId: 'cid-1' },
+      { name: 'B', uuid: 'u2', clientId: null },
+    ]);
+    assert.strictEqual(prismMicrosoftClientId(root), 'cid-1');
+    assert.deepStrictEqual(prismAccounts(path.join(tmp, 'nada')), []);
+    assert.strictEqual(prismMicrosoftClientId(path.join(tmp, 'nada')), null);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -138,16 +138,37 @@ function externalBedrockDirs() {
   ].filter((d) => d && dirExists(d));
 }
 
-function resolveBedrockData(inst) {
-  const candidates = [inst && inst.dataDir, P.bedrockData, ...externalBedrockDirs()].filter(Boolean);
+function resolveBedrockData(inst, { dataDirs } = {}) {
+  const candidates = (dataDirs || [inst && inst.dataDir, P.bedrockData, ...externalBedrockDirs()]).filter(Boolean);
+  const wanted = inst && inst.bedrockVersion;
+  if (wanted) {
+    for (const dir of candidates) {
+      if (listBedrockVersions(dir).includes(wanted)) {
+        return { dataDir: dir, version: wanted, gameDir: path.join(dir, 'versions', wanted) };
+      }
+    }
+  }
   for (const dir of candidates) {
     const versions = listBedrockVersions(dir);
     if (versions.length) {
-      const version = inst && inst.bedrockVersion && versions.includes(inst.bedrockVersion) ? inst.bedrockVersion : versions[0];
-      return { dataDir: dir, version, gameDir: path.join(dir, 'versions', version) };
+      return { dataDir: dir, version: versions[0], gameDir: path.join(dir, 'versions', versions[0]) };
     }
   }
   return null;
+}
+
+// Lista versões de vários diretórios sem duplicar a mesma versão (o primeiro vence).
+function collectBedrockVersions(dirs = []) {
+  const out = [];
+  const seen = new Set();
+  for (const dir of dirs.filter(Boolean)) {
+    for (const version of listBedrockVersions(dir)) {
+      if (seen.has(version)) continue;
+      seen.add(version);
+      out.push({ dir, version });
+    }
+  }
+  return out;
 }
 
 /* ---------------- Launch ---------------- */
@@ -264,5 +285,5 @@ function openMcpelauncher(mode = detectMcpelauncher()) {
 module.exports = {
   FLATPAK_ID, runtimeRoot, runtimePaths, flatpakInstalled, detectMcpelauncher, buildBedrockLaunch,
   listApks, importApk, createGenericApk, listBedrockVersions, externalBedrockDirs,
-  resolveBedrockData, extractApk, launchBedrock, openMcpelauncher, explainBedrockError,
+  resolveBedrockData, collectBedrockVersions, extractApk, launchBedrock, openMcpelauncher, explainBedrockError,
 };

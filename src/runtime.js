@@ -8,7 +8,7 @@ const { log, getLogs, clearLogs } = require('./runtime/logs');
 const { download } = require('./runtime/http');
 const {
   getManifest, listVersions, installJava, launchJava, launchJavaServer,
-  ensureJavaRuntime, runtimeJavaExe, versionJavaComponent, rulesAllow,
+  ensureJavaRuntime, runtimeJavaExe, versionJavaComponent, isJavaInstalled, rulesAllow,
   nativeClassifier, mavenPath, mavenKey, mavenKeyFromPath, cleanArgs,
 } = require('./runtime/java');
 const {
@@ -28,7 +28,7 @@ const {
   instanceSummary, prismCommand,
 } = require('./runtime/prism');
 const {
-  getLibrary, instanceDetails, uploadBedrockFiles,
+  getLibrary, instanceDetails, uploadBedrockFiles, adoptPrismInstance,
 } = require('./runtime/store');
 const {
   startLogin, logout, authStatus, getLaunchAuth,
@@ -37,6 +37,7 @@ const {
   startGoogleLogin, logoutGoogle, googleAuthStatus, getGoogleSession,
 } = require('./runtime/google');
 const { getProfile, mergeProfile } = require('./runtime/profile');
+const { accountConfig, saveAccountConfig, importPrismAccount } = require('./runtime/account-config');
 
 module.exports = {
   P, events, init, log, getLogs, clearLogs,
@@ -49,9 +50,10 @@ module.exports = {
   pickCurseforgeFile, normalizeCurseforgeMod, normalizeModrinthHit,
   prismRoot, listPrismInstances, launchPrismInstance, openPrism, parseIni,
   instanceSummary, prismCommand,
-  instanceDetails, uploadBedrockFiles,
-  mavenPath, mavenKey, mavenKeyFromPath, cleanArgs, rulesAllow, nativeClassifier, versionJavaComponent,
+  instanceDetails, uploadBedrockFiles, adoptPrismInstance,
+  mavenPath, mavenKey, mavenKeyFromPath, cleanArgs, rulesAllow, nativeClassifier, versionJavaComponent, isJavaInstalled,
   startLogin, logout, authStatus, getLaunchAuth,
   startGoogleLogin, logoutGoogle, googleAuthStatus, getGoogleSession,
   getProfile, mergeProfile,
+  accountConfig, saveAccountConfig, importPrismAccount,
 };

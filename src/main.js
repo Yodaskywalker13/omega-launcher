@@ -38,8 +38,28 @@ function createWindow() {
           const tab = tabArg ? tabArg.split('=')[1] : null;
           if (tab) {
             await win.webContents.executeJavaScript(`document.querySelector('[data-tab="${tab}"]').click()`);
+            if (tab === 'mods') {
+              await new Promise((r) => setTimeout(r, 600));
+              await win.webContents.executeJavaScript(`(() => {
+                const sel = document.querySelector('#mod-instance');
+                const opt = Array.from(sel.options).find((o) => /fabric/i.test(o.textContent));
+                if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change')); }
+                document.querySelector('#mod-search').value = 'sodium';
+                document.querySelector('#mod-search-go').click();
+              })()`);
+            }
           }
-          await new Promise((resolve) => setTimeout(resolve, 1800));
+          await new Promise((resolve) => setTimeout(resolve, tab === 'mods' ? 6000 : 1800));
+          if (tab === 'mods') {
+            const info = await win.webContents.executeJavaScript(`(() => ({
+              instance: document.querySelector('#mod-instance').value,
+              provider: document.querySelector('#mod-provider').textContent,
+              rows: document.querySelectorAll('#mod-results .mod-row').length,
+              imgs: Array.from(document.querySelectorAll('#mod-results img')).map((i) => ({ src: i.src.slice(0, 60), ok: i.complete && i.naturalWidth > 0 })),
+              text: document.querySelector('#mod-results').innerText.slice(0, 200),
+            }))()`);
+            console.log('mods-debug:', JSON.stringify(info));
+          }
           const img = await win.webContents.capturePage();
           fs.writeFileSync(`/tmp/opencode/omega-screenshot${tab ? `-${tab}` : ''}.png`, img.toPNG());
           console.log(`screenshot: /tmp/opencode/omega-screenshot${tab ? `-${tab}` : ''}.png`);
@@ -90,6 +110,9 @@ ipcMain.handle('omega:authStatus', () => runtime.authStatus());
 ipcMain.handle('omega:authLogin', () => runtime.startLogin());
 ipcMain.handle('omega:authLogout', () => runtime.logout());
 ipcMain.handle('omega:getProfile', () => runtime.getProfile());
+ipcMain.handle('omega:accountConfig', () => runtime.accountConfig());
+ipcMain.handle('omega:saveAccountConfig', (_event, cfg) => runtime.saveAccountConfig(cfg || {}));
+ipcMain.handle('omega:importPrismAccount', () => runtime.importPrismAccount());
 ipcMain.handle('omega:googleStatus', () => runtime.googleAuthStatus());
 ipcMain.handle('omega:googleLogin', () => runtime.startGoogleLogin());
 ipcMain.handle('omega:googleLogout', () => runtime.logoutGoogle());
@@ -124,13 +147,23 @@ ipcMain.handle('omega:genericApk', () => {
   return { name: path.basename(file), path: file };
 });
 
-ipcMain.handle('omega:launch', async (_event, item) => {
+ipcMain.handle('omega:launch', async (event, item) => {
   if (!item) throw new Error('Instância inválida');
   if (item.edition === 'Bedrock' || item.family === 'bedrock') {
     return runtime.launchBedrock(item);
   }
   if (item.source === 'prism') {
     return runtime.launchPrismInstance(item.prismId || item.id, { server: item.server });
+  }
+  if (item.source === 'adopted') {
+    if (!runtime.isJavaInstalled(item.version)) {
+      await runtime.installJava(item.version, {
+        loader: item.loader || 'vanilla',
+        memory: item.memory || '4G',
+        javaRuntime: true,
+      }, (progress) => event.sender.send('omega:progress', progress));
+    }
+    return runtime.launchJava(item);
   }
   if (item.action === 'server') {
     return runtime.launchJavaServer(item.address);
@@ -147,6 +180,7 @@ ipcMain.handle('omega:openExternal', async (_event, url) => {
 });
 
 ipcMain.handle('omega:instanceDetails', (_event, id) => runtime.instanceDetails(id));
+ipcMain.handle('omega:adoptInstance', (_event, id) => runtime.adoptPrismInstance(id));
 
 ipcMain.handle('omega:uploadBedrock', async (_event, instanceId, kind) => {
   const isResource = kind === 'resource';

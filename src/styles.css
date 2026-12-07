@@ -276,6 +276,11 @@ input[type="text"]:focus, select:focus { border-color: var(--accent); }
 .profile-line { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .profile-line strong { font-size: 16px; }
 
+.account-config { margin-top: 14px; background: var(--panel); border: 2px solid var(--line); padding: 14px; }
+.account-config h3 { margin: 0; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+.account-config-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.account-config-fields .field input { width: 100%; }
+
 /* ---------------- instalar ---------------- */
 
 .install-options {

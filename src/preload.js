@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('omega', {
   openPath: (p) => ipcRenderer.invoke('omega:openPath', p),
   openExternal: (url) => ipcRenderer.invoke('omega:openExternal', url),
   instanceDetails: (id) => ipcRenderer.invoke('omega:instanceDetails', id),
+  adoptInstance: (id) => ipcRenderer.invoke('omega:adoptInstance', id),
   uploadBedrock: (instanceId, kind) => ipcRenderer.invoke('omega:uploadBedrock', instanceId, kind),
   copy: (text) => ipcRenderer.invoke('omega:copy', text),
   onProgress: (cb) => ipcRenderer.on('omega:progress', (_event, progress) => cb(progress)),
@@ -20,6 +21,9 @@ contextBridge.exposeInMainWorld('omega', {
   onAuth: (cb) => ipcRenderer.on('omega:auth', (_event, payload) => cb(payload)),
   // perfil e conta Google
   getProfile: () => ipcRenderer.invoke('omega:getProfile'),
+  accountConfig: () => ipcRenderer.invoke('omega:accountConfig'),
+  saveAccountConfig: (cfg) => ipcRenderer.invoke('omega:saveAccountConfig', cfg),
+  importPrismAccount: () => ipcRenderer.invoke('omega:importPrismAccount'),
   googleStatus: () => ipcRenderer.invoke('omega:googleStatus'),
   googleLogin: () => ipcRenderer.invoke('omega:googleLogin'),
   googleLogout: () => ipcRenderer.invoke('omega:googleLogout'),

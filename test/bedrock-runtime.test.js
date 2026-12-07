@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { detectMcpelauncher, buildBedrockLaunch, FLATPAK_ID } = require('../src/runtime/bedrock');
+const { detectMcpelauncher, buildBedrockLaunch, collectBedrockVersions, resolveBedrockData, FLATPAK_ID } = require('../src/runtime/bedrock');
 
 const fakeExec = (installed) => (cmd, args) => {
   if (cmd === 'flatpak' && args[0] === 'info' && args[1] === FLATPAK_ID) {
@@ -65,4 +65,52 @@ test('buildBedrockLaunch monta o runtime local com APPDIR e LD_LIBRARY_PATH', ()
 
 test('buildBedrockLaunch falha sem runtime', () => {
   assert.throws(() => buildBedrockLaunch({ mode: { kind: 'none' }, gameDir: '/g', dataDir: '/d', cacheDir: '/c' }), /indisponível/);
+});
+
+function makeVersionDir(root, version) {
+  const dir = path.join(root, 'versions', version);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'AndroidManifest.xml'), 'manifest');
+  return dir;
+}
+
+test('collectBedrockVersions deduplica versões mantendo o primeiro diretório', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-mcpe-'));
+  try {
+    const a = path.join(tmp, 'a');
+    const b = path.join(tmp, 'b');
+    makeVersionDir(a, '1.20.0');
+    makeVersionDir(a, '1.21.0');
+    makeVersionDir(b, '1.21.0');
+    makeVersionDir(b, '1.22.0');
+    const list = collectBedrockVersions([a, b]);
+    assert.deepStrictEqual(list.map((v) => `${v.dir === a ? 'a' : 'b'}:${v.version}`), [
+      'a:1.21.0', 'a:1.20.0', 'b:1.22.0',
+    ]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('resolveBedrockData procura a versão pedida em todos os diretórios', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-mcpe-'));
+  try {
+    const a = path.join(tmp, 'a');
+    const b = path.join(tmp, 'b');
+    makeVersionDir(a, '1.20.0');
+    makeVersionDir(b, '1.21.0');
+
+    const wanted = resolveBedrockData({ bedrockVersion: '1.21.0' }, { dataDirs: [a, b] });
+    assert.strictEqual(wanted.dataDir, b);
+    assert.strictEqual(wanted.version, '1.21.0');
+    assert.strictEqual(wanted.gameDir, path.join(b, 'versions', '1.21.0'));
+
+    const fallback = resolveBedrockData({}, { dataDirs: [a, b] });
+    assert.strictEqual(fallback.dataDir, a);
+    assert.strictEqual(fallback.version, '1.20.0');
+
+    assert.strictEqual(resolveBedrockData({}, { dataDirs: [path.join(tmp, 'vazio')] }), null);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

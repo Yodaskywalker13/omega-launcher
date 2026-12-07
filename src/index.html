@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; script-src 'self'" />
   <title>Omega Launcher</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -130,6 +130,19 @@
           </div>
           <p class="muted" id="profile-note">Entre com Microsoft e Google para montar seu perfil.</p>
           <p class="muted">No Bedrock, o mcpelauncher usa a sessão Microsoft/Xbox do jogo. O Mojang não aceita login Google para jogar Bedrock — a conta Google fica vinculada ao perfil do launcher.</p>
+        </div>
+        <div class="account-config">
+          <div class="pane-head">
+            <h3>Configuração de login</h3>
+            <button class="btn ghost small" id="import-prism-account">Importar do Prism</button>
+          </div>
+          <p class="muted">Os botões <strong>Entrar</strong> usam device code e precisam de um client ID OAuth. Importe o da conta Microsoft que o Prism já usa ou cole os seus abaixo.</p>
+          <div class="account-config-fields">
+            <label class="field"><span>MICROSOFT CLIENT ID</span><input id="ms-client-id" type="text" autocomplete="off" /></label>
+            <label class="field"><span>GOOGLE CLIENT ID</span><input id="google-client-id" type="text" autocomplete="off" /></label>
+            <label class="field"><span>GOOGLE CLIENT SECRET</span><input id="google-client-secret" type="text" placeholder="opcional, depende do cliente" autocomplete="off" /></label>
+          </div>
+          <button class="btn primary" id="save-client-ids">Salvar configuração</button>
         </div>
       </section>
 

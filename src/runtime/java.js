@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { P, ensureDir, readJson, writeJson, fileExists, dirExists } = require('./paths');
-const { log } = require('./logs');
+const { log, pipeToLog } = require('./logs');
 const { download, fetchJson, parallel } = require('./http');
 const { getLaunchAuth } = require('./auth');
 
@@ -72,6 +72,10 @@ function versionJavaComponent(id, meta) {
   if (meta && meta.javaComponent) return meta.javaComponent;
   const v = readJson(path.join(P.versions, id, 'version.json'), {});
   return (v.javaVersion && v.javaVersion.component) || null;
+}
+
+function isJavaInstalled(id) {
+  return !!id && fileExists(path.join(P.versions, id, 'installed.json'));
 }
 
 /* ---------------- Java ---------------- */
@@ -172,6 +176,9 @@ async function installJava(id, opts = {}, send = () => {}) {
   if (typeof opts === 'function') { send = opts; opts = {}; }
   const loader = opts.loader || 'vanilla';
   const memory = opts.memory || '2G';
+  if (!['vanilla', 'fabric', 'forge'].includes(loader)) {
+    throw new Error(`Loader ${loader} não é suportado pelo motor próprio; jogue essa instância pelo Prism.`);
+  }
 
   const manifest = await getManifest();
   const entry = (manifest.versions || []).find((v) => v.id === id);
@@ -411,7 +418,7 @@ async function launchJava(inst) {
   }
   const meta = readJson(metaFile, {});
   const memory = inst.memory || meta.memory || '2G';
-  const gameDir = ensureDir(path.join(P.data, 'instances', inst.id, 'game'));
+  const gameDir = ensureDir(inst.gameDir || path.join(P.data, 'instances', inst.id, 'game'));
   const natives = path.join(P.versions, id, 'natives');
   const auth = await getLaunchAuth();
   const args = [
@@ -463,7 +470,7 @@ async function launchJavaServer(address) {
 }
 
 module.exports = {
-  runtimeJavaExe, ensureJavaRuntime, versionJavaComponent, getManifest, listVersions,
+  runtimeJavaExe, ensureJavaRuntime, versionJavaComponent, isJavaInstalled, getManifest, listVersions,
   rulesAllow, nativeClassifier, mavenPath, mavenKey, mavenKeyFromPath, cleanArgs,
   systemJavaMajor, installJava, installFabric, installForge, javaClasspath,
   launchJava, launchJavaServer,

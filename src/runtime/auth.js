@@ -185,6 +185,15 @@ function configuredClientId() {
   return null;
 }
 
+// Grava só o clientId, preservando tokens/perfil existentes.
+function setClientId(clientId, file = AUTH_FILE) {
+  const auth = readAuth(file) || {};
+  const value = String(clientId || '').trim();
+  if (value) auth.clientId = value; else delete auth.clientId;
+  writeAuth(auth, file);
+  return auth;
+}
+
 async function completeLogin(oauth, {
   clientId, fetchImpl = globalThis.fetch, now = () => Date.now(), authFile = AUTH_FILE,
 } = {}) {
@@ -368,7 +377,7 @@ module.exports = {
   expiresAtFrom, tokenExpired,
   buildDeviceCodeRequest, buildTokenRequest, buildRefreshRequest, buildXblRequest,
   buildXstsRequest, buildMinecraftLoginRequest, buildProfileRequest,
-  writeAuth, readAuth, clearAuth, clearSession, configuredClientId,
+  writeAuth, readAuth, clearAuth, clearSession, configuredClientId, setClientId,
   pollForToken, startLogin, logout, authStatus, getLaunchAuth,
   authenticateMinecraft, refreshMicrosoftToken,
 };

@@ -98,6 +98,22 @@ function prismCommand({ env = process.env, exists = fileExists } = {}) {
   return { cmd: 'flatpak', args: ['run', 'org.prismlauncher.PrismLauncher'] };
 }
 
+// Contas já configuradas no Prism (o client ID fica no accounts.json).
+function prismAccounts(root = prismRoot()) {
+  if (!root) return [];
+  const data = readJson(path.join(root, 'accounts.json'), { accounts: [] });
+  return (data.accounts || []).map((a) => ({
+    name: a.profile && a.profile.name ? a.profile.name : null,
+    uuid: a.profile && a.profile.id ? a.profile.id : null,
+    clientId: a['msa-client-id'] || null,
+  })).filter((a) => a.name);
+}
+
+function prismMicrosoftClientId(root = prismRoot()) {
+  const account = prismAccounts(root).find((a) => a.clientId);
+  return account ? account.clientId : null;
+}
+
 function findPrismInstance(instanceId, root = prismRoot()) {
   return listPrismInstances(root).find((i) => i.id === instanceId || i.prismId === instanceId) || null;
 }
@@ -129,4 +145,5 @@ function openPrism() {
 module.exports = {
   LOADER_COMPONENTS, prismRoot, parseIni, instanceSummary, listPrismInstances,
   prismCommand, findPrismInstance, launchPrismInstance, openPrism,
+  prismAccounts, prismMicrosoftClientId,
 };

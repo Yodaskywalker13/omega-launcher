@@ -6,9 +6,9 @@ const { execFileSync } = require('child_process');
 const { P, ensureDir, readJson, writeJson, fileExists, dirExists, dirSize } = require('./paths');
 const { log } = require('./logs');
 const { listVersions } = require('./java');
-const { listApks, listBedrockVersions, externalBedrockDirs, resolveBedrockData, detectMcpelauncher } = require('./bedrock');
+const { listApks, listBedrockVersions, externalBedrockDirs, resolveBedrockData, detectMcpelauncher, collectBedrockVersions } = require('./bedrock');
 const { listWorlds } = require('./worlds');
-const { prismRoot, listPrismInstances } = require('./prism');
+const { prismRoot, listPrismInstances, findPrismInstance } = require('./prism');
 
 function init() {
   for (const d of [P.data, P.cache, P.versions, P.libraries, P.assets, P.apks, P.logs, P.forge, P.runtimes,
@@ -53,9 +53,47 @@ function instanceGameDir(instanceId) {
 
 function instanceLoader(inst) {
   if (!inst) return null;
-  if (inst.source === 'prism') return inst.loader || 'vanilla';
+  if (inst.source === 'prism' || inst.source === 'adopted') return inst.loader || 'vanilla';
   const meta = readJson(path.join(P.versions, inst.version || '26.3', 'installed.json'), {});
   return meta.loader || 'vanilla';
+}
+
+// Adota uma instância do Prism: copia o diretório do jogo e passa a gerenciá-la
+// com os motores do Omega (o Prism deixa de ser necessário para jogar).
+function adoptPrismInstance(instanceId, { copy = true, dataDir = P.data, prismRootDir } = {}) {
+  const prismInst = findPrismInstance(instanceId, prismRootDir);
+  if (!prismInst) throw new Error('Instância do Prism não encontrada');
+  const storeFile = dataDir === P.data ? P.store : path.join(dataDir, 'instances.json');
+  const store = readJson(storeFile, { instances: defaultInstances() });
+  const id = `omega-${String(prismInst.prismId).toLowerCase().replace(/[^\w.-]+/g, '-')}`;
+  const existing = (store.instances || []).find((i) => i.id === id);
+  if (existing) return { ...existing, already: true };
+  const gameDir = path.join(dataDir, 'instances', id, 'game');
+  if (copy && dirExists(prismInst.gameDir)) {
+    ensureDir(path.dirname(gameDir));
+    log('info', `Adotando ${prismInst.name}: copiando ${prismInst.gameDir} -> ${gameDir}...`);
+    fs.cpSync(prismInst.gameDir, gameDir, { recursive: true, force: true, errorOnExist: false });
+  } else {
+    ensureDir(gameDir);
+  }
+  const entry = {
+    id,
+    name: prismInst.name,
+    edition: 'Java',
+    family: 'java',
+    source: 'adopted',
+    origin: 'prism',
+    version: prismInst.version,
+    loader: prismInst.loader,
+    loaderVersion: prismInst.loaderVersion,
+    memory: '4G',
+    badge: 'OMEGA',
+    adoptedAt: new Date().toISOString(),
+  };
+  store.instances = [...(store.instances || []), entry];
+  writeJson(storeFile, store);
+  log('info', `Instância adotada do Prism: ${prismInst.name} (${id}, ${prismInst.loader} ${prismInst.version || '?'})`);
+  return entry;
 }
 
 function instanceDetails(instanceId) {
@@ -100,10 +138,10 @@ function instanceDetails(instanceId) {
   const mods = listMods(instanceId);
   const worlds = listWorlds({ withSize: true }).filter((w) => w.instanceId === inst.id);
   return {
-    id: inst.id, name: inst.name, edition: inst.edition || 'Java', source: 'omega',
+    id: inst.id, name: inst.name, edition: inst.edition || 'Java', source: inst.source || 'omega',
     version: id,
-    loader: meta.loader || 'vanilla',
-    loaderVersion: meta.loaderVersion || null,
+    loader: inst.loader || meta.loader || 'vanilla',
+    loaderVersion: inst.loaderVersion || meta.loaderVersion || null,
     javaMajor: meta.javaMajor || null,
     javaComponent: meta.javaComponent || null,
     mods: mods.length,
@@ -159,8 +197,7 @@ function uploadBedrockFiles(instanceId, kind, files) {
 
 function getLibrary() {
   init();
-  const bedrockVersions = [P.bedrockData, ...externalBedrockDirs()]
-    .flatMap((d) => listBedrockVersions(d).map((v) => ({ dir: d, version: v })));
+  const bedrockVersions = collectBedrockVersions([P.bedrockData, ...externalBedrockDirs()]);
   const instances = allInstances().map((i) => {
     if (i.source === 'prism') {
       return {
@@ -169,6 +206,19 @@ function getLibrary() {
         loader: i.loader || 'vanilla',
         loaderVersion: i.loaderVersion || null,
         subtitle: i.subtitle || `Prism · Java ${i.version || '?'}`,
+      };
+    }
+    if (i.source === 'adopted') {
+      const meta = readJson(path.join(P.versions, i.version || '', 'installed.json'), null);
+      return {
+        ...i,
+        gameDir: path.join(P.data, 'instances', i.id, 'game'),
+        loader: i.loader || (meta && meta.loader) || 'vanilla',
+        loaderVersion: i.loaderVersion || (meta && meta.loaderVersion) || null,
+        subtitle: `Adotada do Prism · Java ${i.version || '?'}${i.loader && i.loader !== 'vanilla' ? ` · ${i.loader}` : ''}`,
+        badge: 'OMEGA',
+        installed: !!meta,
+        needsInstall: !meta,
       };
     }
     const meta = i.edition === 'Java'
@@ -215,5 +265,5 @@ function getLibrary() {
 
 module.exports = {
   defaultInstances, init, allInstances, instanceInfo, instanceGameDir, instanceLoader,
-  instanceDetails, uploadBedrockFiles, getLibrary,
+  adoptPrismInstance, instanceDetails, uploadBedrockFiles, getLibrary,
 };

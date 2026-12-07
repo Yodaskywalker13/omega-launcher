@@ -82,6 +82,26 @@ function configuredGoogleClientSecret() {
   return process.env.OMEGA_GOOGLE_CLIENT_SECRET || readJson(P.config, {}).googleClientSecret || null;
 }
 
+function googleClientConfig() {
+  const config = readJson(P.config, {});
+  return {
+    clientId: configuredGoogleClientId(),
+    clientSecret: process.env.OMEGA_GOOGLE_CLIENT_SECRET || config.googleClientSecret || null,
+  };
+}
+
+// Grava os IDs do Google em config.json, preservando outras chaves.
+function setGoogleClientConfig({ clientId, clientSecret } = {}, file = P.config) {
+  const config = readJson(file, {});
+  const id = String(clientId || '').trim();
+  const secret = String(clientSecret || '').trim();
+  if (id) config.googleClientId = id; else delete config.googleClientId;
+  if (secret) config.googleClientSecret = secret; else delete config.googleClientSecret;
+  ensureDir(path.dirname(file));
+  fs.writeFileSync(file, JSON.stringify(config, null, 2));
+  return config;
+}
+
 function writeGoogle(data, file = GOOGLE_FILE) {
   ensureDir(path.dirname(file));
   fs.writeFileSync(file, JSON.stringify(data, null, 2), { mode: 0o600 });
@@ -228,7 +248,7 @@ module.exports = {
   GOOGLE_DEVICE_URL, GOOGLE_TOKEN_URL, GOOGLE_USERINFO_URL, GOOGLE_SCOPE, GOOGLE_FILE,
   expiresAtFrom, tokenExpired,
   buildGoogleDeviceRequest, buildGoogleTokenRequest, buildGoogleRefreshRequest, buildGoogleUserinfoRequest,
-  configuredGoogleClientId, configuredGoogleClientSecret,
+  configuredGoogleClientId, configuredGoogleClientSecret, googleClientConfig, setGoogleClientConfig,
   writeGoogle, readGoogle, clearGoogle, fetchGoogleProfile, pollGoogleToken,
   startGoogleLogin, googleAuthStatus, logoutGoogle, getGoogleSession,
 };

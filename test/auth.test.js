@@ -7,7 +7,7 @@ const {
   DEVICE_CODE_URL, TOKEN_URL, XBL_URL, XSTS_URL, MC_LOGIN_URL, MC_PROFILE_URL,
   expiresAtFrom, tokenExpired, buildDeviceCodeRequest, buildTokenRequest,
   buildRefreshRequest, buildXblRequest, buildXstsRequest, buildMinecraftLoginRequest,
-  writeAuth, readAuth, clearAuth, clearSession, pollForToken,
+  writeAuth, readAuth, clearAuth, clearSession, pollForToken, setClientId,
 } = require('../src/runtime/auth');
 
 test('expiresAtFrom e tokenExpired usam margem de 5 minutos', () => {
@@ -78,6 +78,24 @@ test('clearSession apaga tokens e preserva o clientId', () => {
     clearSession(file);
     assert.deepStrictEqual(readAuth(file), { clientId: 'cid' });
     assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('setClientId preserva tokens e perfil existentes', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-auth-'));
+  const file = path.join(tmp, 'auth.json');
+  try {
+    writeAuth({ accessToken: 'token', profile: { id: '1', name: 'A' } }, file);
+    setClientId('novo-client', file);
+    assert.deepStrictEqual(readAuth(file), {
+      accessToken: 'token', profile: { id: '1', name: 'A' }, clientId: 'novo-client',
+    });
+    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+    setClientId('', file);
+    assert.strictEqual(readAuth(file).clientId, undefined);
+    assert.strictEqual(readAuth(file).accessToken, 'token');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -59,9 +59,14 @@ Se quiser embutir um runtime local, aponte `MCPELAUNCHER_DIR` para uma instalaç
   `PRISM_ROOT` / Flatpak), lê `instance.cfg` e `mmc-pack.json`, mostra as instâncias com versão e
   loader (Fabric, Forge, NeoForge, Quilt, Vanilla) e inicia com
   `prismlauncher --launch <id>` (a conta e o Java são os do Prism).
+- **Adotar**: cada instância do Prism tem o botão **Adotar**. O Omega copia o diretório do jogo para
+  `~/.local/share/omega-launcher/instances/<id>/game`, registra a instância no próprio store e passa
+  a iniciá-la com o **motor do Omega** (Mojang + Fabric/Forge + Java da versão), sem depender do
+  Prism depois da importação. No primeiro **Jogar**, se a versão ainda não estiver instalada, ela é
+  baixada automaticamente com progresso na aba Instalar.
 - **Motor Omega** (`src/runtime/java.js`): instala versões direto do manifesto da Mojang, com
-  Fabric/Forge opcionais, Java oficial da versão, assets e launch próprio. É o fallback quando o
-  Prism não está disponível.
+  Fabric/Forge opcionais, Java oficial da versão, assets e launch próprio. É também o fallback
+  quando o Prism não está disponível.
 
 ### Sessões Bedrock
 - Detecta o mcpelauncher em **Flatpak** (`io.mrarm.mcpelauncher`) ou em instalação local
@@ -97,7 +102,10 @@ O catálogo usa a fonte oficial de cada ecossistema:
   vincular identidade ao perfil (nome, e-mail e avatar). Tokens em `google.json` (`0600`).
 - **Perfil combinado** (`src/runtime/profile.js`): junta as duas contas ao mesmo tempo em
   `profile.json` (resumo sem tokens), exibido na aba **Contas**.
-- Para habilitar os logins, registre seus próprios apps e exporte:
+- Na própria aba **Contas** você pode colar os client IDs (salvos em `auth.json`/`config.json`) ou
+  clicar em **Importar do Prism** para reaproveitar o app registration da conta Microsoft que o
+  Prism já usa. Isso evita exportar variáveis de ambiente.
+- Para habilitar os logins manualmente, registre seus próprios apps e exporte:
 
   ```bash
   export OMEGA_MSA_CLIENT_ID='client-id-microsoft'
@@ -183,6 +191,7 @@ src/
     worlds.js           mundos Java (Omega/Prism) e Bedrock
     auth.js             login Microsoft/Xbox (device code)
     google.js           login Google (device code)
+    account-config.js   client IDs e importação da conta do Prism
     profile.js          perfil combinado Microsoft + Google
 test/                   testes com node:test (sem rede)
 .github/workflows/ci.yml
@@ -204,7 +213,10 @@ temporários e os mundos usam diretórios temporários. O CI roda `npm ci`, `npm
 
 - O login Microsoft/Google exige apps próprios registrados (client IDs). Sem isso, o launcher segue
   offline por segurança.
-- Bedrock depende do mcpelauncher instalado e de um APK real do jogo.
+- Bedrock depende do mcpelauncher instalado e de um APK real do jogo. O Omega não exige a
+  interface do mcpelauncher: ele inicia o runtime direto.
+- A adoção copia o diretório da instância do Prism (pode ocupar centenas de MB); depois disso o
+  Prism não é mais necessário para jogar aquela instância.
 - O login do Bedrock é Microsoft/Xbox; Google não autentica sessões de jogo do Minecraft.
 - A API do CurseForge exige API key própria para o catálogo Forge: **nesta release, sem chave, o
   catálogo Forge/NeoForge não funciona** (a busca retorna erro claro pedindo a chave).

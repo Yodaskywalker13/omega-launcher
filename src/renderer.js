@@ -55,7 +55,7 @@ function setTab(tab) {
   if (tab === 'logs') loadLogs();
   if (tab === 'mods') renderMods();
   if (tab === 'instalar') ensureVersions();
-  if (tab === 'contas') loadProfile();
+  if (tab === 'contas') { loadProfile(); loadAccountConfig(); }
 }
 
 /* ---------------- biblioteca ---------------- */
@@ -75,9 +75,10 @@ function javaRow(it) {
     <div class="inst-main">
       <strong>${esc(it.name)}</strong>
       <span>${esc(it.subtitle || '')}</span>
-      <div class="tag-row">${loaderTag(it)}</div>
+      <div class="tag-row">${loaderTag(it)}${it.needsInstall ? '<span class="tag">INSTALA AO JOGAR</span>' : ''}</div>
     </div>
     <div class="inst-actions">
+      ${it.source === 'prism' ? `<button class="btn ghost small" data-action="adopt" data-id="${esc(it.id)}">Adotar</button>` : ''}
       <button class="btn ghost small" data-action="mods" data-id="${esc(it.id)}">Mods</button>
       <button class="btn ghost small" data-action="folder" data-id="${esc(it.id)}">Pasta</button>
       <button class="btn primary" data-action="launch" data-id="${esc(it.id)}">Jogar</button>
@@ -220,7 +221,7 @@ function renderMods() {
     return;
   }
   $('#mod-results').innerHTML = hits.map((hit) => `<article class="mod-row">
-    <div class="mod-icon">${hit.icon ? `<img src="${esc(hit.icon)}" alt="" />` : '▦'}</div>
+    <div class="mod-icon">${hit.icon ? `<img src="${esc(hit.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : '▦'}</div>
     <div class="mod-body">
       <h4>${esc(hit.title)} <span class="tag">${esc((hit.provider || '').toUpperCase())}</span></h4>
       <p>${esc(hit.description || '')}</p>
@@ -302,6 +303,17 @@ async function loadProfile() {
   }
 }
 
+async function loadAccountConfig() {
+  try {
+    const cfg = await window.omega.accountConfig();
+    $('#ms-client-id').value = cfg.microsoft || '';
+    $('#google-client-id').value = (cfg.google && cfg.google.clientId) || '';
+    $('#google-client-secret').value = (cfg.google && cfg.google.clientSecret) || '';
+  } catch (err) {
+    toast(`Configuração de login: ${err.message}`, 'err');
+  }
+}
+
 window.omega.onAuth(async (payload) => {
   if (!payload) return;
   if (payload.status === 'online') toast(`Microsoft conectada como ${payload.profile.name}.`);
@@ -375,6 +387,13 @@ async function loadLogs() {
 
 window.omega.onLog((entry) => appendLog(entry));
 
+// Ícone remoto quebrado/bloqueado vira placeholder.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG') return;
+  if (img.parentElement) img.parentElement.textContent = '▦';
+}, true);
+
 window.addEventListener('error', (e) => {
   window.omega.logClient('error', `${e.message} (${e.filename}:${e.lineno})`);
 });
@@ -432,6 +451,22 @@ document.addEventListener('click', async (e) => {
       });
     } catch (err) { toast(`Não deu: ${err.message}`, 'err'); }
     finally { btn.disabled = false; }
+    return;
+  }
+
+  if (act === 'adopt') {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Adotando...';
+    try {
+      const inst = await window.omega.adoptInstance(btn.dataset.id);
+      toast(inst.already ? `Já adotada: ${inst.name}` : `Adotada: ${inst.name}`);
+      await load(true);
+    } catch (err) {
+      toast(`Não deu: ${err.message}`, 'err');
+      btn.disabled = false;
+      btn.textContent = label;
+    }
     return;
   }
 
@@ -521,6 +556,33 @@ $('#mod-instance').addEventListener('change', (e) => {
 $('#mod-search-go').addEventListener('click', () => searchMods());
 $('#mod-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchMods(); });
 
+$('#save-client-ids').addEventListener('click', async () => {
+  try {
+    const cfg = await window.omega.saveAccountConfig({
+      microsoft: $('#ms-client-id').value.trim(),
+      google: {
+        clientId: $('#google-client-id').value.trim(),
+        clientSecret: $('#google-client-secret').value.trim(),
+      },
+    });
+    $('#ms-client-id').value = cfg.microsoft || '';
+    toast('Configuração de login salva.');
+  } catch (err) {
+    toast(`Configuração: ${err.message}`, 'err');
+  }
+});
+
+$('#import-prism-account').addEventListener('click', async () => {
+  try {
+    const cfg = await window.omega.importPrismAccount();
+    $('#ms-client-id').value = cfg.microsoft || '';
+    const account = (cfg.prism && cfg.prism.accounts || [])[0];
+    toast(account ? `Client ID importado do Prism (${account.name}).` : 'Client ID importado do Prism.');
+  } catch (err) {
+    toast(`Prism: ${err.message}`, 'err');
+  }
+});
+
 $('#ms-btn').addEventListener('click', async () => {
   const btn = $('#ms-btn');
   btn.disabled = true;
@@ -583,4 +645,4 @@ function tickClock() {
 
 tickClock();
 setInterval(tickClock, 30_000);
-load(true).then(() => loadProfile());
+load(true).then(() => { loadProfile(); loadAccountConfig(); });

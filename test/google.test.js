@@ -6,7 +6,7 @@ const path = require('path');
 const {
   GOOGLE_DEVICE_URL, GOOGLE_TOKEN_URL, GOOGLE_USERINFO_URL,
   buildGoogleDeviceRequest, buildGoogleTokenRequest, buildGoogleRefreshRequest,
-  buildGoogleUserinfoRequest, pollGoogleToken,
+  buildGoogleUserinfoRequest, pollGoogleToken, setGoogleClientConfig,
 } = require('../src/runtime/google');
 
 test('monta o device code do Google', () => {
@@ -37,6 +37,24 @@ test('monta a requisição de userinfo', () => {
   const req = buildGoogleUserinfoRequest('token');
   assert.strictEqual(req.url, GOOGLE_USERINFO_URL);
   assert.strictEqual(req.headers.Authorization, 'Bearer token');
+});
+
+test('setGoogleClientConfig grava e preserva outras chaves', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-google-'));
+  const file = path.join(tmp, 'config.json');
+  try {
+    fs.writeFileSync(file, JSON.stringify({ curseforgeApiKey: 'k' }));
+    setGoogleClientConfig({ clientId: 'id-1', clientSecret: 's-1' }, file);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
+      curseforgeApiKey: 'k', googleClientId: 'id-1', googleClientSecret: 's-1',
+    });
+    setGoogleClientConfig({ clientId: 'id-2', clientSecret: '' }, file);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
+      curseforgeApiKey: 'k', googleClientId: 'id-2',
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('pollGoogleToken espera pending e grava o perfil', async () => {
