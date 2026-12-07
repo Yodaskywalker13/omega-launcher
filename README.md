@@ -21,7 +21,7 @@ jogador Microsoft + Google, logs, mundos e importação de pacotes Bedrock. O mo
 - Node.js 20+ e Electron (dev).
 - Linux x86_64.
 - **Prism Launcher** (recomendado): pacote `prismlauncher` ou Flatpak `org.prismlauncher.PrismLauncher`.
-- **mcpelauncher** para Bedrock: Flatpak `io.mrarm.mcpelauncher` (`flatpak install flathub io.mrarm.mcpelauncher`).
+- **mcpelauncher** para Bedrock: o AppImage publicado já embute o runtime; para buildar do zero ou rodar em dev, instale o Flatpak `io.mrarm.mcpelauncher` (`flatpak install flathub io.mrarm.mcpelauncher`).
 - Java 21+ para o motor Java próprio/instalador do Forge.
 - `unzip`/`zip` para modpacks, APK de teste e natives.
 - Opcional: API key do CurseForge para o catálogo Forge/NeoForge.
@@ -48,9 +48,24 @@ Cria `~/.local/bin/omega-launcher` e o atalho `.desktop`.
 scripts/build-appimage.sh
 ```
 
-Gera `build/Omega-Launcher-x86_64.AppImage` (Electron + app). O runtime Bedrock não é mais
-embutido por padrão: o launcher usa o **mcpelauncher instalado** (Flatpak ou `MCPELAUNCHER_RUNTIME`).
-Se quiser embutir um runtime local, aponte `MCPELAUNCHER_DIR` para uma instalação extraída.
+Gera `build/Omega-Launcher-x86_64.AppImage` **autossuficiente** (Electron + app + runtime
+Bedrock do mcpelauncher, ~700 MB): o runtime do Flatpak instalado (`io.mrarm.mcpelauncher`, o
+`org.kde.Platform` e a extensão GL) é copiado para `usr/resources/runtime/{app,usr}` e executado
+direto pelo loader do próprio runtime, sem `flatpak run`.
+
+Variáveis do build:
+
+| Variável | Efeito |
+| --- | --- |
+| `EMBED_BEDROCK=0` | Gera a versão leve, sem o runtime Bedrock |
+| `MCPELAUNCHER_DIR` | Usa um runtime local extraído em vez do Flatpak |
+| `OMEGA_MSA_CLIENT_ID` | Embute o client ID Microsoft no `AppRun` |
+| `OMEGA_GOOGLE_CLIENT_ID` / `OMEGA_GOOGLE_CLIENT_SECRET` | Embute o login Google |
+
+```bash
+# AppImage completo com login Microsoft já configurado
+OMEGA_MSA_CLIENT_ID='seu-client-id' scripts/build-appimage.sh
+```
 
 ## Como funciona
 
@@ -69,16 +84,21 @@ Se quiser embutir um runtime local, aponte `MCPELAUNCHER_DIR` para uma instalaç
   quando o Prism não está disponível.
 
 ### Sessões Bedrock
-- Detecta o mcpelauncher em **Flatpak** (`io.mrarm.mcpelauncher`) ou em instalação local
-  (`MCPELAUNCHER_RUNTIME`, AppImage, `~/.local/opt/appimages/mcpelauncher`).
+- O AppImage embute o runtime do mcpelauncher em `resources/runtime` (`app/` + `usr/`). O launch
+  executa o binário pelo **loader do próprio runtime** (`ld-linux --library-path ...`), sem depender
+  de `flatpak run`. Se não houver runtime embutido, detecta Flatpak ou instalação local
+  (`MCPELAUNCHER_RUNTIME`, `~/.local/opt/appimages/mcpelauncher`).
 - Versões existentes são lidas de `~/.local/share/mcpelauncher`, do diretório Flatpak
   (`~/.var/app/io.mrarm.mcpelauncher/data/mcpelauncher`) e de `MCPE_DATA_DIR`.
 - Sem versão instalada, importe o **APK** do Minecraft Bedrock e o Omega extrai com
-  `mcpelauncher-extract`; o launch usa `mcpelauncher-client --game-dir ... --data-dir ... --cache-dir ...`
-  (via `flatpak run --command=mcpelauncher-client` no modo Flatpak).
+  `mcpelauncher-extract`; o launch usa `mcpelauncher-client --game-dir ... --data-dir ... --cache-dir ...`.
+- A UI de login do Bedrock (mcpelauncher) é aberta pelo mesmo runtime com
+  `XDG_DATA_HOME=~/.local/share`, então login e jogo usam o mesmo perfil.
 - Resource packs e addons (`mcpack`/`mcaddon`/`zip`) são enviados para `resource_packs` e
   `behavior_packs` do Bedrock.
 - Erros conhecidos (`pthread_sigmask`, libs ausentes, permissão) são traduzidos em dicas na aba Logs.
+- O Bedrock 1.26.x atualmente para no bug upstream `pthread_sigmask` (tanto no Flatpak quanto no
+  runtime embutido); versões compatíveis do jogo ou um mcpelauncher atualizado resolvem.
 
 ### Mods, loaders e catálogo
 O catálogo usa a fonte oficial de cada ecossistema:
@@ -218,8 +238,10 @@ temporários e os mundos usam diretórios temporários. O CI roda `npm ci`, `npm
 
 - O login Microsoft/Google exige apps próprios registrados (client IDs). Sem isso, o launcher segue
   offline por segurança.
-- Bedrock depende do mcpelauncher instalado e de um APK real do jogo. O Omega não exige a
-  interface do mcpelauncher: ele inicia o runtime direto.
+- Bedrock depende do runtime do mcpelauncher (embutido no AppImage ou instalado no sistema) e de
+  um APK real do jogo. O Omega não exige a interface do mcpelauncher: ele inicia o runtime direto.
+- O Bedrock 1.26.x ainda esbarra no bug upstream do símbolo `pthread_sigmask`; o Omega detecta e
+  explica o erro, mas a correção depende do mcpelauncher/versão do jogo.
 - A adoção copia o diretório da instância do Prism (pode ocupar centenas de MB); depois disso o
   Prism não é mais necessário para jogar aquela instância.
 - O login do Bedrock é Microsoft/Xbox; Google não autentica sessões de jogo do Minecraft.

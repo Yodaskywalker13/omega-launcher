@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { detectMcpelauncher, buildBedrockLaunch, collectBedrockVersions, resolveBedrockData, FLATPAK_ID } = require('../src/runtime/bedrock');
+const { detectMcpelauncher, buildBedrockLaunch, collectBedrockVersions, resolveBedrockData, runtimePaths, FLATPAK_ID } = require('../src/runtime/bedrock');
 
 const fakeExec = (installed) => (cmd, args) => {
   if (cmd === 'flatpak' && args[0] === 'info' && args[1] === FLATPAK_ID) {
@@ -65,6 +65,53 @@ test('buildBedrockLaunch monta o runtime local com APPDIR e LD_LIBRARY_PATH', ()
 
 test('buildBedrockLaunch falha sem runtime', () => {
   assert.throws(() => buildBedrockLaunch({ mode: { kind: 'none' }, gameDir: '/g', dataDir: '/d', cacheDir: '/c' }), /indisponível/);
+});
+
+test('runtimePaths reconhece o layout embutido (app/ + usr/)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-mcpe-'));
+  try {
+    const app = path.join(tmp, 'app');
+    const usr = path.join(tmp, 'usr');
+    fs.mkdirSync(path.join(app, 'bin'), { recursive: true });
+    fs.mkdirSync(path.join(app, 'lib'));
+    fs.mkdirSync(path.join(usr, 'lib/x86_64-linux-gnu'), { recursive: true });
+    fs.writeFileSync(path.join(app, 'bin', 'mcpelauncher-client'), 'bin');
+    fs.writeFileSync(path.join(usr, 'lib/x86_64-linux-gnu/ld-linux-x86-64.so.2'), 'loader');
+
+    const paths = runtimePaths(tmp);
+    assert.strictEqual(paths.layout, 'bundled');
+    assert.strictEqual(paths.app, app);
+    assert.strictEqual(paths.usr, usr);
+    assert.strictEqual(paths.bin, path.join(app, 'bin', 'mcpelauncher-client'));
+    assert.strictEqual(paths.ui, path.join(app, 'bin', 'mcpelauncher-ui-qt'));
+    assert.strictEqual(paths.loader, path.join(usr, 'lib/x86_64-linux-gnu/ld-linux-x86-64.so.2'));
+    assert.match(paths.libPath, /app\/lib/);
+    assert.match(paths.libPath, /usr\/lib\/x86_64-linux-gnu/);
+
+    const mode = detectMcpelauncher({ exec: fakeExec(false), env: {}, root: tmp });
+    assert.strictEqual(mode.kind, 'local');
+    assert.strictEqual(mode.layout, 'bundled');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('buildBedrockLaunch embutido executa pelo loader do runtime', () => {
+  const mode = {
+    kind: 'local', layout: 'bundled', root: '/rt',
+    app: '/rt/app', usr: '/rt/usr',
+    loader: '/rt/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2',
+    libPath: '/rt/app/lib:/rt/usr/lib',
+    bin: '/rt/app/bin/mcpelauncher-client',
+  };
+  const launch = buildBedrockLaunch({ mode, gameDir: '/g', dataDir: '/d', cacheDir: '/c' });
+  assert.strictEqual(launch.cmd, mode.loader);
+  assert.deepStrictEqual(launch.args, [
+    '--library-path', mode.libPath, mode.bin,
+    '--game-dir', '/g', '--data-dir', '/d', '--cache-dir', '/c',
+  ]);
+  assert.strictEqual(launch.env.APPDIR, '/rt/app');
+  assert.match(launch.env.XDG_DATA_DIRS, /^\/rt\/usr\/share/);
 });
 
 function makeVersionDir(root, version) {

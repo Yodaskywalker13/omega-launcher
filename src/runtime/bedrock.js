@@ -10,6 +10,12 @@ const FLATPAK_ID = 'io.mrarm.mcpelauncher';
 
 /* ---------------- Runtime ---------------- */
 
+function isRuntimeDir(dir) {
+  return fileExists(path.join(dir, 'mcpelauncher-client'))
+    || fileExists(path.join(dir, 'bin', 'mcpelauncher-client'))
+    || fileExists(path.join(dir, 'app', 'bin', 'mcpelauncher-client'));
+}
+
 function runtimeRoot() {
   const candidates = [
     process.env.MCPELAUNCHER_RUNTIME,
@@ -17,16 +23,51 @@ function runtimeRoot() {
     path.join(__dirname, '..', 'assets', 'runtime'),
     path.join(HOME, '.local/opt/appimages/mcpelauncher/usr'),
   ].filter(Boolean);
-  return candidates.find((d) => fileExists(path.join(d, 'mcpelauncher-client')) || fileExists(path.join(d, 'bin', 'mcpelauncher-client'))) || null;
+  return candidates.find((d) => isRuntimeDir(d)) || null;
 }
 
 function runtimePaths(root) {
+  // Layout embutido no AppImage/.deb: app/ (montado em /app) + usr/ (montado em /usr).
+  if (fileExists(path.join(root, 'app', 'bin', 'mcpelauncher-client'))) {
+    const app = path.join(root, 'app');
+    const usr = path.join(root, 'usr');
+    const loader = [
+      path.join(usr, 'lib/x86_64-linux-gnu/ld-linux-x86-64.so.2'),
+      path.join(usr, 'lib/ld-linux-x86-64.so.2'),
+    ].find((f) => fileExists(f)) || null;
+    const libPath = [
+      path.join(app, 'lib'),
+      path.join(usr, 'lib'),
+      path.join(usr, 'lib/x86_64-linux-gnu'),
+    ].filter((d) => dirExists(d)).join(':');
+    return {
+      root, layout: 'bundled', app, usr, loader, libPath,
+      bin: path.join(app, 'bin', 'mcpelauncher-client'),
+      ui: path.join(app, 'bin', 'mcpelauncher-ui-qt'),
+      extract: path.join(app, 'bin', 'mcpelauncher-extract'),
+      lib: path.join(app, 'lib'),
+      shim: path.join(root, 'shim'),
+    };
+  }
   const atRoot = fileExists(path.join(root, 'mcpelauncher-client'));
   return {
+    root, layout: 'legacy',
     bin: atRoot ? path.join(root, 'mcpelauncher-client') : path.join(root, 'bin', 'mcpelauncher-client'),
     lib: dirExists(path.join(root, 'lib')) ? path.join(root, 'lib') : path.join(root, 'usr', 'lib'),
-    root,
   };
+}
+
+// Ambiente equivalente ao sandbox do Flatpak para o runtime embutido.
+function runtimeEnv(mode) {
+  const env = { ...process.env };
+  if (mode.app) env.APPDIR = mode.app;
+  if (mode.usr) {
+    env.XDG_DATA_DIRS = [path.join(mode.usr, 'share'), mode.app ? path.join(mode.app, 'share') : null,
+      '/usr/local/share', '/usr/share'].filter(Boolean).join(':');
+    env.XDG_CONFIG_DIRS = [path.join(mode.usr, 'etc/xdg'), mode.app ? path.join(mode.app, 'etc/xdg') : null,
+      '/etc/xdg'].filter(Boolean).join(':');
+  }
+  return env;
 }
 
 function flatpakInstalled({ exec = spawnSync } = {}) {
@@ -59,16 +100,18 @@ function buildBedrockLaunch({ mode, gameDir, dataDir, cacheDir, modsDir }) {
     };
   }
   if (mode && mode.kind === 'local') {
-    return {
-      cmd: mode.bin,
-      args: baseArgs,
-      cwd: mode.root,
-      env: {
-        ...process.env,
-        APPDIR: mode.root,
-        LD_LIBRARY_PATH: [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':'),
-      },
-    };
+    const env = runtimeEnv(mode);
+    if (mode.loader) {
+      return {
+        cmd: mode.loader,
+        args: ['--library-path', mode.libPath, mode.bin, ...baseArgs],
+        cwd: mode.root,
+        env,
+      };
+    }
+    env.APPDIR = mode.root;
+    env.LD_LIBRARY_PATH = [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':');
+    return { cmd: mode.bin, args: baseArgs, cwd: mode.root, env };
   }
   throw new Error('Runtime Bedrock indisponível (instale o mcpelauncher).');
 }
@@ -195,11 +238,19 @@ function extractApk(apk, dest, mode = detectMcpelauncher()) {
       encoding: 'utf8', timeout: 10 * 60 * 1000,
     });
   } else if (mode.kind === 'local') {
-    const extractor = path.join(path.dirname(mode.bin), 'mcpelauncher-extract');
-    r = spawnSync(fileExists(extractor) ? extractor : mode.bin, fileExists(extractor) ? [apk, dest] : ['--import-file-path', apk], {
-      env: { ...process.env, APPDIR: mode.root, LD_LIBRARY_PATH: [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':') },
-      cwd: mode.root, encoding: 'utf8', timeout: 10 * 60 * 1000,
-    });
+    const extractor = mode.extract || path.join(path.dirname(mode.bin), 'mcpelauncher-extract');
+    const bin = fileExists(extractor) ? extractor : mode.bin;
+    const args = fileExists(extractor) ? [apk, dest] : ['--import-file-path', apk];
+    const env = runtimeEnv(mode);
+    if (mode.loader) {
+      r = spawnSync(mode.loader, ['--library-path', mode.libPath, bin, ...args], {
+        env, cwd: mode.root, encoding: 'utf8', timeout: 10 * 60 * 1000,
+      });
+    } else {
+      env.APPDIR = mode.root;
+      env.LD_LIBRARY_PATH = [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':');
+      r = spawnSync(bin, args, { env, cwd: mode.root, encoding: 'utf8', timeout: 10 * 60 * 1000 });
+    }
   } else {
     throw new Error('mcpelauncher não encontrado para extrair o APK.');
   }
@@ -268,16 +319,36 @@ function openMcpelauncher(mode = detectMcpelauncher()) {
     return { cmd: 'flatpak', args: ['run', mode.appId || FLATPAK_ID] };
   }
   if (mode.kind === 'local') {
-    const ui = path.join(path.dirname(mode.bin), 'mcpelauncher-ui-qt');
+    const ui = mode.ui || path.join(path.dirname(mode.bin), 'mcpelauncher-ui-qt');
     const bin = fileExists(ui) ? ui : mode.bin;
-    const child = spawn(bin, [], {
-      detached: true,
-      stdio: 'ignore',
-      env: { ...process.env, APPDIR: mode.root, LD_LIBRARY_PATH: [mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':') },
-    });
+    const env = runtimeEnv(mode);
+    // Mesma base de dados usada pelo launch (login e jogo no mesmo perfil).
+    const resolved = resolveBedrockData();
+    const dataDir = (resolved && resolved.dataDir) || P.bedrockData;
+    env.XDG_DATA_HOME = path.dirname(dataDir);
+    if (mode.app) {
+      env.QT_PLUGIN_PATH = [path.join(mode.app, 'lib/plugins'), mode.usr ? path.join(mode.usr, 'lib/plugins') : null]
+        .filter((d) => d && dirExists(d)).join(':');
+      env.QML_IMPORT_PATH = [path.join(mode.app, 'qml'), mode.usr ? path.join(mode.usr, 'lib/qml') : null]
+        .filter((d) => d && dirExists(d)).join(':');
+      env.QML2_IMPORT_PATH = env.QML_IMPORT_PATH;
+      env.QTWEBENGINEPROCESS_PATH = path.join(mode.app, 'lib/libexec/QtWebEngineProcess');
+      env.QTWEBENGINE_LOCALES_PATH = path.join(mode.app, 'translations/qtwebengine_locales');
+      env.QTWEBENGINE_RESOURCES_PATH = path.join(mode.app, 'resources');
+      env.QT_QPA_PLATFORMTHEME = 'gtk3';
+      env.QT_QUICK_CONTROLS_HOVER_ENABLED = '1';
+      env.QML_DISABLE_DISK_CACHE = '1';
+      delete env.ALSA_CONFIG_PATH;
+    }
+    if (mode.shim && dirExists(mode.shim)) {
+      env.LD_LIBRARY_PATH = [mode.shim, mode.lib, process.env.LD_LIBRARY_PATH || ''].filter(Boolean).join(':');
+    }
+    const args = mode.loader ? ['--library-path', mode.libPath, bin] : [];
+    const cmd = mode.loader || bin;
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', env, cwd: mode.root });
     child.once('error', (err) => log('error', `mcpelauncher: ${err.message}`));
     child.unref();
-    return { cmd: bin, args: [] };
+    return { cmd, args };
   }
   throw new Error('mcpelauncher não encontrado.');
 }

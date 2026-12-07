@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "install:local": "bash scripts/install.sh",
-    "test": "node --test",
+    "test": "node --test test/",
     "check": "node scripts/check.js"
   },
   "author": "Álvaro",
