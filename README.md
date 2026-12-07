@@ -11,6 +11,11 @@ O Omega por cima cuida da experiência: biblioteca única, catálogo de mods por
 jogador Microsoft + Google, logs, mundos e importação de pacotes Bedrock. O motor Java próprio
 (Mojang + Fabric/Forge) continua disponível para quem não tem Prism instalado.
 
+> **Nesta release (0.2.0):** o catálogo **Forge/NeoForge via CurseForge não funciona sem uma API
+> key** do CurseForge (`CURSEFORGE_API_KEY` ou `config.json`). O código está implementado, mas a API
+> recusa requisições sem chave. Sem ela, use mods Forge pelo Prism ou uma instância Fabric/Quilt
+> (Modrinth). Todo o resto do launcher funciona sem configuração.
+
 ## Requisitos
 
 - Node.js 20+ e Electron (dev).
@@ -201,7 +206,8 @@ temporários e os mundos usam diretórios temporários. O CI roda `npm ci`, `npm
   offline por segurança.
 - Bedrock depende do mcpelauncher instalado e de um APK real do jogo.
 - O login do Bedrock é Microsoft/Xbox; Google não autentica sessões de jogo do Minecraft.
-- A API do CurseForge exige API key própria para o catálogo Forge.
+- A API do CurseForge exige API key própria para o catálogo Forge: **nesta release, sem chave, o
+  catálogo Forge/NeoForge não funciona** (a busca retorna erro claro pedindo a chave).
 - Dependências opcionais/embutidas de mods não são instaladas automaticamente, por design.
 
 ## Licença
